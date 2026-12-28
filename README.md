@@ -1,6 +1,6 @@
 # inference-hooks
 
-These scripts look inside a reasoning model while it thinks, for any GGUF that llama.cpp runs. They save its activations, warn when it may be overthinking, and test what happens when you act on the warning.
+These scripts save the activations of any GGUF model that llama.cpp runs, warn when the model may be overthinking, and test what happens when you act on the warning.
 
 ![The two warning rules, then the trial answers and first warnings of 64 answers](docs/settled.gif)
 
@@ -29,7 +29,7 @@ src/capture model.gguf ids.txt out.cap l_out-5,l_out-23
 uv run src/read.py out.cap
 ```
 
-`ids.txt` holds token ids, for example `[2, 90448, 6982]`. `out.parquet` gets one row per token, with the tensors you named and the 20 most likely next tokens. A wrong tensor name prints all the names the model has. With `-n 2000` the model continues the text. Do not mix continued and replayed text in one dataset, because on Qwen3.5-0.8B their last layers differ by about 5%.
+`ids.txt` holds token ids, for example `[2, 90448, 6982]`. `out.parquet` gets one row per token, with the tensors you named and the 20 most likely next tokens. A wrong tensor name prints all the names the model has. Do not mix activations of continued text (`-n`) and replayed text in one dataset, because they differ by about 5% in the last layer of Qwen3.5-0.8B.
 
 | Other scripts | What they do |
 |---|---|
@@ -42,7 +42,7 @@ The notebook reads `runs/NAME/answers.parquet`, which `read.py` makes from the o
 
 ## What 64 answers show
 
-Swift Qwen4 35B-A3B (IQ2_S) answered 16 hard AIME problems 4 times each, at reasoning effort `high` and with at most 32,768 tokens. 36 answers ended right, 5 ended wrong and 23 were unfinished at that limit. UkisAI allows 250,000 tokens for AIME 2026 [6], so some of the 23 may only have needed more.
+Swift Qwen4 35B-A3B (IQ2_S) answered 16 hard AIME problems 4 times each, at reasoning effort `high` and with at most 32,768 tokens. 36 answers ended right, 5 ended wrong and 23 were unfinished at that limit.
 
 Every 1,024 tokens, `settled.py` asked for a trial answer on the side [4]. It warns after 3 equal trial answers in a row with a confidence of at least 0.9 [5], or after 12,288 tokens without a confident one.
 
@@ -56,13 +56,13 @@ Each row is one answer. Dark means that the model was sure of its trial answer. 
 
 ![Trial answers in the long answers, coloured by right, same wrong answer and new wrong answer](docs/types.png)
 
-The same trial answers, coloured by what the model answered. The unfinished answers are not all the same:
+The same trial answers, coloured by what the model answered. Of the 23 unfinished answers, 7 had the right answer and kept thinking, 3 gave one wrong answer the whole time, and 13 moved between wrong answers. The colours need the correct answer, so they cannot warn during a run.
 
-- **7 had the right answer** and were still giving it when they ran out of tokens.
-- **3 gave one wrong answer** the whole time.
-- **13 moved between wrong answers.**
+A plain limit is still the better stopping rule. Cutting every answer at 20,480 tokens gives 40 right answers with 26% fewer tokens. Stopping at a settled answer gives 36 with 24% fewer.
 
-The colours need the correct answer, so they explain a finished run and cannot warn during one. A plain limit is still the better stopping rule. Cutting every answer at 20,480 tokens gives 40 right answers with 26% fewer tokens. Stopping at a settled answer gives 36 with 24% fewer.
+## Limitations
+
+- **Our token limit is low.** UkisAI allows 250,000 tokens for each AIME 2026 answer [6], and we allow 32,768. An unfinished answer is one that we cut off, which does not prove overthinking. 20 of the 23 come from 5 problems where all 4 tries hit the limit.
 
 ## Test
 
