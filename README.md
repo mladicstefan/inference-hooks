@@ -22,10 +22,10 @@ The Python scripts run with [uv](https://docs.astral.sh/uv/), which installs wha
 git clone --depth 1 --branch b13759 https://github.com/ggml-org/llama.cpp
 cmake -S llama.cpp -B llama.cpp/build -DCMAKE_BUILD_TYPE=Release
 cmake --build llama.cpp/build --target llama llama-server -j
-./build.sh llama.cpp "$PWD/llama.cpp/build/bin"
+src/build.sh llama.cpp "$PWD/llama.cpp/build/bin"
 
-./capture model.gguf ids.txt out.cap l_out-5,l_out-23
-uv run read.py out.cap
+src/capture model.gguf ids.txt out.cap l_out-5,l_out-23
+uv run src/read.py out.cap
 ```
 
 `ids.txt` holds the token ids, for example `[2, 90448, 6982]`. `read.py` writes `out.parquet` with one row per token and one column per tensor.
@@ -33,17 +33,28 @@ uv run read.py out.cap
 The names are llama.cpp's own, a tensor and its layer. Most architectures call the residual after layer 5 `l_out-5`. Qwen4 calls it `l_last-5` and keeps several streams in it. To list the names of layer 5, ask for one that does not exist:
 
 ```sh
-./capture model.gguf ids.txt out.cap x 2>&1 | grep -- '-5$' | sort -u
+src/capture model.gguf ids.txt out.cap x 2>&1 | grep -- '-5$' | sort -u
 ```
 
 Keep the residual of the last layer. On Qwen3.5-0.8B, applying the model's output norm and head to it reproduces the full logits closely, so the file stores only the top 20.
 
+To run the tests, after the clone and build above:
+
+```sh
+for t in src/test_*.py; do uv run "$t"; done
+g++ -O3 -march=native -fopenmp -std=c++17 src/test.cpp -o llama.cpp/build/test-capture \
+    -Illama.cpp/include -Illama.cpp/ggml/include -Lllama.cpp/build/bin -lllama -lggml -lggml-base \
+    -Wl,-rpath,"$PWD/llama.cpp/build/bin" && llama.cpp/build/test-capture
+```
+
 ## Read a reasoning trace
+
+`from read import load` needs a Python started in `src/`.
 
 ```python
 from read import load
 
-df = load("out.cap")
+df = load("../out.cap")
 start, end = df["token"].index_of(THINK), df["token"].index_of(END_THINK)  # the model's own ids for <think> and </think>
 X = df["l_out-23"].to_numpy()[start + 1:end]  # tokens x embedding
 ```
@@ -55,7 +66,7 @@ X = df["l_out-23"].to_numpy()[start + 1:end]  # tokens x embedding
 ```sh
 llama.cpp/build/bin/llama-server -m model.gguf -np 4 -c 8192 --port 8080 &
 curl --retry 60 --retry-all-errors --retry-delay 1 -sf http://localhost:8080/health
-uv run loops.py http://localhost:8080 loops.jsonl -n 1 -max 1500
+uv run src/loops.py http://localhost:8080 loops.jsonl -n 1 -max 1500
 ```
 
 This sends one prompt for each of 7 long, repetitive tasks, which is enough to make a small model loop. `loops.py` counts the answers that loop, that run out of tokens, and that finish. The tasks follow LoopBench [8], whose data is not published. A loop is a block of text that repeats at least 4 times back to back and covers at least 500 characters. Decoding is greedy unless you set `-temp`, because models loop most at low temperature [9]. Without `-n` and `-max` it sends 70 prompts and gives each answer up to 32,768 tokens. That takes hours on a CPU, and each server slot needs about 34,000 tokens of context (`-c 136000`). Each line of the output has the token ids for `capture` and the position of the token where the loop starts.
@@ -68,7 +79,7 @@ The warnings only print. They do not stop the model, because some answers still 
 
 ```sh
 llama.cpp/build/bin/llama-server -m model.gguf -np 2 -c 8192 --temp 0 --port 8080 &
-uv run settled.py http://localhost:8080 -ask "Grace weighs 125 pounds. Alex weighs 2 pounds less than 4 times what Grace weighs. What are their combined weights in pounds?" -every 128 -max 1400
+uv run src/settled.py http://localhost:8080 -ask "Grace weighs 125 pounds. Alex weighs 2 pounds less than 4 times what Grace weighs. What are their combined weights in pounds?" -every 128 -max 1400
 ```
 
 This is Qwen3.5-0.8B on a GPU. The answer is 623:
@@ -84,7 +95,7 @@ WARNING: the same answer 3 times in a row, the model may be overthinking
 still thinking after 1408 tokens
 ```
 
-`uv run settled.py URL answers.jsonl out.jsonl` does the same for saved answers. Each line needs `tokens`, `prompt_tokens`, and for the summary table the correct answer as `gold`.
+`uv run src/settled.py URL answers.jsonl out.jsonl` does the same for saved answers. Each line needs `tokens`, `prompt_tokens`, and for the summary table the correct answer as `gold`.
 
 A warning is a hint, not a stopping rule. This is what stopping at a settled answer would have done to 64 answers of Swift Qwen4 35B-A3B (IQ2_S) to 16 hard AIME problems, at reasoning effort `high`, with at most 32,768 tokens each. The settings come from the 8 problems of 2025:
 
@@ -109,19 +120,19 @@ Too early means before the trial answers stay right. The fixed limit catches all
 **Act on the warning.** Lotfi et al. make 50 words such as "wait" and "but" less likely at every token, without any training [13]. `penalty.py` does that only from the first warning on. `-by 0` continues from the same points without a penalty, as the control, and `-always` penalises from the first token:
 
 ```sh
-uv run penalty.py http://localhost:8080 answers.jsonl penalty.jsonl -sampling '{"temperature": 1, "top_k": 20, "top_p": 0.95}'
+uv run src/penalty.py http://localhost:8080 answers.jsonl penalty.jsonl -sampling '{"temperature": 1, "top_k": 20, "top_p": 0.95}'
 ```
 
 **The text repeats.** Entropy-Sparing targets uncertain tokens and leaves out repetitive loops, whose entropy is low [10]. `capture` warns about those when it generates (`-n`), as soon as the last 40 tokens already appeared earlier in the answer.
 
 ## Look at a run
 
-`explore.py` is a notebook in `# %%` cells, for VS Code or Jupyter. Put one folder per run next to it, for example `runs/high`:
+`src/explore.py` is a notebook in `# %%` cells, for VS Code or Jupyter. Put one folder per run in `runs/`, in the repository root next to `src/`, for example `runs/high`:
 
 | File | Rows | Made by |
 |---|---|---|
-| `answers.parquet` | one per answer, with its trial answers | `uv run read.py answers.jsonl`, on the output of `settled.py` |
-| any other `.parquet` | one per token | `uv run read.py out.cap` |
+| `answers.parquet` | one per answer, with its trial answers | `uv run src/read.py answers.jsonl`, on the output of `settled.py` |
+| any other `.parquet` | one per token | `uv run src/read.py out.cap` |
 
 ```sh
 uv sync --group notebook
@@ -132,7 +143,7 @@ It plots the length of every answer, the confidence of its trial answers, what e
 ## Look inside a loop
 
 ```sh
-uv run inside.py loops.jsonl model.gguf l_out-23
+uv run src/inside.py loops.jsonl model.gguf l_out-23
 ```
 
 `inside.py` replays every answer that looped through `capture` and compares the copies of the repeated block. For each copy it prints the mean probability of the most likely token, the mean entropy of the 20 saved tokens in nats, the chance of sampling the whole copy word for word at temperature 1, and the cosine similarity between the residual at each token and the residual one copy earlier. The entropy is a lower bound, because it leaves out the rest of the vocabulary. In the example below the full value is 0.970 before the loop, and the same as in the table from copy 3 on.
