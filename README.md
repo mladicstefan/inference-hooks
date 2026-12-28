@@ -48,12 +48,39 @@ X = df["l_out-23"].to_numpy()[start + 1:end]  # tokens x embedding
 ## Make a model loop
 
 ```sh
-llama.cpp/build/bin/llama-server -m model.gguf -np 4 -c 8192 &
+llama.cpp/build/bin/llama-server -m model.gguf -np 4 -c 8192 --port 8080 &
 curl --retry 60 --retry-all-errors --retry-delay 1 -sf http://localhost:8080/health
 python3 loops.py http://localhost:8080 loops.jsonl -n 1 -max 1500
 ```
 
 This sends one prompt for each of 7 long, repetitive tasks, which is enough to make a small model loop. `loops.py` counts the answers that loop, that run out of tokens, and that finish. The tasks follow LoopBench [8], whose data is not published. A loop is a block of text that repeats at least 4 times back to back and covers at least 500 characters. Decoding is greedy unless you set `-temp`, because models loop most at low temperature [9]. Without `-n` and `-max` it sends 70 prompts and gives each answer up to 32,768 tokens. That takes hours on a CPU, and each server slot needs about 34,000 tokens of context (`-c 136000`). Each line of the output has the token ids for `capture` and the position of the token where the loop starts.
+
+## Warn while the model writes
+
+Both warnings only print. They do not stop the model, because some answers still end right after a warning.
+
+**The answer has settled.** Training methods such as Adaptive Entropy-Sparing [10] make a model overthink less. `settled.py` finds the overthinking that is left, without training. Every 512 tokens it closes the thinking on the side and lets the model write a trial answer. It warns after 3 equal trial answers in a row. Trial answers follow DEER [11] and stopping on equal answers follows Liu and Wang [12].
+
+```sh
+llama.cpp/build/bin/llama-server -m model.gguf -np 2 -c 70000 --port 8080 &
+python3 settled.py http://localhost:8080 -ask "Grace weighs 125 pounds. Alex weighs 2 pounds less than 4 times what Grace weighs. What are their combined weights in pounds?" -every 128 -max 1400
+```
+
+This is what Qwen3.5-0.8B does. The answer is 623:
+
+```
+token    128: would answer 147 (confidence 0.29)
+token    256: would answer 623 (confidence 0.96)
+token    384: would answer 623 (confidence 0.99)
+token    512: would answer 623 (confidence 0.98)
+WARNING: the same answer 3 times in a row, the model may be overthinking
+...
+token   1408: would answer 623 (confidence 0.98)
+```
+
+`python3 settled.py URL answers.jsonl out.jsonl` does the same for saved answers. Each line needs `tokens`, `prompt_tokens`, and for the summary table the correct answer as `gold`.
+
+**The text repeats.** Entropy-Sparing targets uncertain tokens and leaves out repetitive loops, whose entropy is low [10]. `capture` warns about those when it generates (`-n`), as soon as the last 40 tokens already appeared earlier in the answer.
 
 ## Look inside a loop
 
@@ -92,3 +119,6 @@ This is Qwen3.5-0.8B on the Tower of Hanoi with 8 disks, greedy, with 1,500 toke
 7. Yuan et al., Hidden Error Awareness in Chain-of-Thought Reasoning: The Signal Is Diagnostic, Not Causal. [arXiv:2605.09502](https://arxiv.org/abs/2605.09502)
 8. Duan et al., Circular Reasoning: Understanding Self-Reinforcing Loops in Large Reasoning Models. [arXiv:2601.05693](https://arxiv.org/abs/2601.05693)
 9. Pipis et al., Wait, Wait, Wait... Why Do Reasoning Models Loop? [arXiv:2512.12895](https://arxiv.org/abs/2512.12895)
+10. Jiang et al., Adaptive Entropy-Sparing for Efficient Reasoning. [arXiv:2611.11901](https://arxiv.org/abs/2611.11901)
+11. Yang et al., Dynamic Early Exit in Reasoning Models. [arXiv:2504.15895](https://arxiv.org/abs/2504.15895)
+12. Liu and Wang, Answer Convergence as a Signal for Early Stopping in Reasoning. [arXiv:2506.02536](https://arxiv.org/abs/2506.02536)

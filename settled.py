@@ -1,0 +1,116 @@
+"""Warns when a model keeps thinking although its answer has settled.
+
+python3 settled.py URL -ask "question"          warns while the model writes, needs a server with two slots (-np 2)
+python3 settled.py URL answers.jsonl out.jsonl  replays saved answers and saves every trial answer
+
+Every -every tokens it closes the thinking and lets the model write a trial answer on the side. The original text goes on
+without it. The answer has settled when the last -k trial answers are equal. Trial answers during the reasoning follow DEER
+(Yang et al., arXiv:2504.15895), and stopping on equal answers follows Liu and Wang (arXiv:2506.02536).
+"""
+import argparse
+import json
+from concurrent.futures import ThreadPoolExecutor
+from math import exp
+from queue import Queue
+from urllib.request import Request, urlopen
+
+
+def settled(trials, k):
+    """The first trial that ends a run of k equal answers, or None."""
+    run, last = 0, None
+    for t in trials:
+        run, last = run + 1 if t["answer"] == last else 1, t["answer"]
+        if run >= k and last:
+            return t
+    return None
+
+
+def summary(rows):
+    """What a warning would have been worth, for rows that carry the correct answer in "gold"."""
+    total = sum(r["thinking"] for r in rows)
+    print(f"{'k':>2}{'warned':>8}{'trial right':>13}{'tokens after the warning':>26}")
+    for k in range(2, 7):
+        hits = [(r, t) for r in rows if (t := settled(r["trials"], k))]
+        right = sum(t["answer"] == r["gold"] for r, t in hits)
+        print(f"{k:2}{len(hits):8}{right:13}{sum(r['thinking'] - t['token'] for r, t in hits) / total:26.0%}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("url")
+    ap.add_argument("files", nargs="*", help="answers.jsonl out.jsonl")
+    ap.add_argument("-ask")
+    ap.add_argument("-every", type=int, default=512, help="tokens between trial answers")
+    ap.add_argument("-k", type=int, default=3, help="equal trial answers in a row")
+    ap.add_argument("-max", type=int, default=32768, help="tokens to think with -ask")
+    ap.add_argument("-parallel", type=int, default=4, help="the server's slot count")
+    ap.add_argument("-end", default="</think>", help="how the model closes its thinking")
+    ap.add_argument("-form", default="\n\nThe final answer is \\boxed{", help="how a trial answer starts, up to a closing brace")
+    a = ap.parse_args()
+    if bool(a.ask) == bool(a.files) or len(a.files) not in (0, 2):
+        ap.error("give -ask, or answers.jsonl and out.jsonl")
+    a.url = a.url.rstrip("/")
+
+    def post(path, **body):
+        with urlopen(Request(a.url + path, json.dumps(body).encode(), {"Content-Type": "application/json"})) as r:
+            return json.load(r)
+
+    def tokenize(text):
+        return post("/tokenize", content=text, add_special=False)["tokens"]
+
+    end, form = tokenize(a.end), tokenize("\n" + a.end + a.form)
+
+    def closed(ids):
+        return next((i for i in range(len(ids)) if ids[i:i + len(end)] == end), None)
+
+    def trial(ids, slot, start):
+        r = post("/completion", prompt=ids + form, n_predict=32, temperature=0, stop=["}"], n_probs=1, id_slot=slot)
+        lp = [p["logprob"] for p in r["completion_probabilities"]]
+        return {"token": len(ids) - start, "answer": r["content"].strip(), "confidence": exp(sum(lp) / max(1, len(lp))),
+                "read": r["timings"]["prompt_n"]}
+
+    if a.ask:
+        ids = post("/tokenize", content=post("/apply-template", messages=[{"role": "user", "content": a.ask}])["prompt"], add_special=True)["tokens"]
+        start, trials, warned = len(ids), [], False
+        while len(ids) - start < a.max:
+            r = post("/completion", prompt=ids, n_predict=a.every, return_tokens=True, id_slot=0)  # trials use slot 1, so slot 0 keeps its state
+            ids += r["tokens"]
+            stop = closed(ids[start:])
+            if stop is not None or r["stop_type"] == "eos":
+                break
+            trials.append(trial(ids, 1, start))
+            t = trials[-1]
+            print(f"token {t['token']:6}: would answer {t['answer']} (confidence {t['confidence']:.2f})", flush=True)
+            if not warned and settled(trials, a.k):
+                warned = True
+                print(f"WARNING: the same answer {a.k} times in a row, the model may be overthinking", flush=True)
+        print(f"thinking ended after {len(ids) - start if stop is None else stop} tokens")
+        return
+
+    slots = Queue()
+    for s in range(a.parallel):
+        slots.put(s)
+
+    def replay(row):
+        slot, start = slots.get(), row["prompt_tokens"]
+        try:
+            stop = closed(row["tokens"][start:])
+            row["thinking"] = len(row["tokens"]) - start if stop is None else stop
+            row["trials"] = [trial(row["tokens"][:start + n], slot, start) for n in range(a.every, row["thinking"], a.every)]
+        finally:
+            slots.put(slot)
+        return row
+
+    with open(a.files[0]) as f:
+        rows = [json.loads(line) for line in f]
+    with open(a.files[1], "w") as f, ThreadPoolExecutor(a.parallel) as pool:
+        for row in pool.map(replay, rows):
+            print(json.dumps(row), file=f, flush=True)
+            t = settled(row["trials"], a.k)
+            print(f"{row['thinking']:6} tokens of thinking, " + (f"settled on {t['answer']} at token {t['token']}" if t else "never settled"), flush=True)
+    if all("gold" in r for r in rows):
+        summary(rows)
+
+
+if __name__ == "__main__":
+    main()
