@@ -54,6 +54,25 @@ python3 loops.py http://localhost:8080 loops.jsonl
 
 `loops.py` sends 70 long, repetitive tasks and counts the answers that loop, that run out of tokens, and that finish. The tasks follow LoopBench [8], whose data is not published. A loop is a block of text that repeats at least 4 times back to back and covers at least 500 characters. Decoding is greedy unless you set `-temp`, because models loop most at low temperature [9]. Each answer gets up to 32,768 tokens, so each server slot needs about 34,000 tokens of context. Each line of the output has the token ids for `capture` and the position of the token where the loop starts.
 
+## Look inside a loop
+
+```sh
+python3 inside.py loops.jsonl model.gguf l_out-23
+```
+
+`inside.py` replays every answer that looped through `capture` and compares the copies of the repeated block. For each copy it prints the mean probability of the most likely token, the mean entropy in nats, the chance of sampling the whole copy word for word at temperature 1, and the cosine similarity between the residual at each token and the residual one copy earlier. It needs numpy and polars.
+
+This is Qwen3.5-0.8B on the Tower of Hanoi with 8 disks, greedy, with 1,500 tokens per answer. It repeats a block of 144 tokens:
+
+| | Top-1 probability | Entropy | Chance of the copy | Similarity, layer 23 |
+|---|---|---|---|---|
+| Before the loop | 0.732 | 0.800 | | |
+| Copy 1 | 0.798 | 0.605 | 0.0% | |
+| Copy 2 | 0.940 | 0.195 | 0.0% | 0.855 |
+| Copy 3 | 0.993 | 0.029 | 34.4% | 0.924 |
+| Copy 4 | 0.996 | 0.016 | 52.3% | 0.985 |
+| Copy 7 | 0.998 | 0.007 | 77.8% | 0.997 |
+
 ## Find features
 
 1. Label the tokens or sentences where a behavior happens, such as a self-correction. To find the sentences that change the final answer, sample new endings with and without each sentence and compare the answers [1]. Do not use entropy as the label. On Qwen3-8B, 47.9% of the tokens after which the success rate drops sharply were near-certain greedy picks [2].

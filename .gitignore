@@ -4,3 +4,4 @@ capture
 llama.cpp
 *.jsonl
 __pycache__/
+*.ids

@@ -61,15 +61,21 @@ def make_prompt(task, i):
     return RULES + text.format(x=draw(random.Random(f"{task} {i}"), i))
 
 
+def longest_run(s, p):
+    """(start, length) of the longest stretch of s that equals itself p places later."""
+    breaks = np.flatnonzero(np.r_[True, s[:-p] != s[p:], True])
+    run = np.diff(breaks) - 1
+    i = run.argmax()
+    return int(breaks[i]), int(run[i])
+
+
 def find_loop(text):
     """(start, period) in characters of a block that repeats back to back, or None."""
     s = np.frombuffer(text.encode("utf-32-le"), "<u4")
     for p in range(1, len(s) // REPEATS + 1):
-        breaks = np.flatnonzero(np.r_[True, s[:-p] != s[p:], True])
-        run = np.diff(breaks) - 1
-        i = run.argmax()
-        if run[i] + p >= max(SPAN, REPEATS * p):
-            return int(breaks[i]), p
+        start, run = longest_run(s, p)
+        if run + p >= max(SPAN, REPEATS * p):
+            return start, p
     return None
 
 
