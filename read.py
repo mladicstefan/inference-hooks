@@ -1,4 +1,8 @@
-"""uv run read.py out.cap writes out.parquet, one row per token, and prints a sanity check."""
+"""Writes a Parquet file next to the input.
+
+uv run read.py out.cap        one row per token, and prints a sanity check
+uv run read.py answers.jsonl  one row per answer, for the output of loops.py and settled.py
+"""
 import sys
 from pathlib import Path
 
@@ -26,8 +30,10 @@ def check(df):
 
 if __name__ == "__main__":
     path = Path(sys.argv[1])
-    df = load(path)
+    answers = path.suffix == ".jsonl"
+    df = pl.read_ndjson(path, infer_schema_length=None) if answers else load(path)
     out = path.with_suffix(".parquet")
     df.write_parquet(out)
-    print(f"{len(df)} tokens -> {out}")
-    check(df)
+    print(f"{len(df)} {'answers' if answers else 'tokens'} -> {out}")
+    if not answers:
+        check(df)

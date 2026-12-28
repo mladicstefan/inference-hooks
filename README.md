@@ -86,7 +86,7 @@ still thinking after 1408 tokens
 
 `uv run settled.py URL answers.jsonl out.jsonl` does the same for saved answers. Each line needs `tokens`, `prompt_tokens`, and for the summary table the correct answer as `gold`.
 
-A warning is a hint, not a stopping rule. This is what stopping at a settled answer would have done to 64 answers of Swift Qwen4 35B-A3B (IQ2_S) to 16 hard AIME problems, with at most 32,768 tokens each. The settings come from the 8 problems of 2025:
+A warning is a hint, not a stopping rule. This is what stopping at a settled answer would have done to 64 answers of Swift Qwen4 35B-A3B (IQ2_S) to 16 hard AIME problems, at reasoning effort `high`, with at most 32,768 tokens each. The settings come from the 8 problems of 2025:
 
 | | Right, 2025 | Right, 2026 | Tokens |
 |---|---|---|---|
@@ -107,6 +107,21 @@ A fixed limit does at least as well as the warning, partly because it forces an 
 Too early means before the trial answers stay right. The fixed limit catches all 23 because every unfinished answer ran to 32,768 tokens. It does not say whether the model has an answer.
 
 **The text repeats.** Entropy-Sparing targets uncertain tokens and leaves out repetitive loops, whose entropy is low [10]. `capture` warns about those when it generates (`-n`), as soon as the last 40 tokens already appeared earlier in the answer.
+
+## Look at a run
+
+`explore.py` is a notebook in `# %%` cells, for VS Code or Jupyter. Put one folder per run next to it, for example `runs/high`:
+
+| File | Rows | Made by |
+|---|---|---|
+| `answers.parquet` | one per answer, with its trial answers | `uv run read.py answers.jsonl`, on the output of `settled.py` |
+| any other `.parquet` | one per token | `uv run read.py out.cap` |
+
+```sh
+uv sync --group notebook
+```
+
+It plots the length of every answer, the confidence of its trial answers, what each stop rule would have done, and the entropy and the similarity of the model's state within one answer. The answers need `gold` and `label` (`right`, `wrong` or `unfinished`).
 
 ## Look inside a loop
 

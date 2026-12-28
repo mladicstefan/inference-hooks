@@ -1,4 +1,5 @@
 capture
+runs/
 .venv/
 *.parquet
 *.cap
