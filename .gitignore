@@ -1,2 +1,4 @@
 capture
 *.parquet
+*.cap
+llama.cpp
