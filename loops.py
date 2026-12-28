@@ -16,7 +16,7 @@ import numpy as np
 RULES = ("Work step by step. Do not skip a step or leave out an intermediate quantity, "
          "and show how each digit or step is derived.\n\n")
 DIGITS = 200  # far below SPAN, so a correct answer cannot count as a loop
-REPEATS, SPAN, LONGEST = 4, 500, 2000  # blocks in a row, characters they cover, characters in one block
+REPEATS, SPAN = 4, 500  # blocks in a row, characters they cover
 
 
 def long_period(rng, _):
@@ -64,7 +64,7 @@ def make_prompt(task, i):
 def find_loop(text):
     """(start, period) in characters of a block that repeats back to back, or None."""
     s = np.frombuffer(text.encode("utf-32-le"), "<u4")
-    for p in range(1, min(LONGEST, len(s) // REPEATS) + 1):
+    for p in range(1, len(s) // REPEATS + 1):
         breaks = np.flatnonzero(np.r_[True, s[:-p] != s[p:], True])
         run = np.diff(breaks) - 1
         i = run.argmax()

@@ -26,6 +26,8 @@ assert find_loop(prose + block * 3) is None, "three times is not a loop"
 assert find_loop(prose + "142857" * 100) == (len(prose), 6)
 start, period = find_loop(prose + block * 4 + "Done.")
 assert period == len(block) and len(prose) - 2 <= start <= len(prose)
+long = prose[1000:4000]
+assert find_loop(prose + long * 4)[1] == len(long), "a block of 3,000 characters"
 for task in TASKS:
     prompts = {make_prompt(task, i) for i in range(10)}
     assert len(prompts) == 10 and "{" not in "".join(prompts), task
