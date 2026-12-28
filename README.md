@@ -42,7 +42,7 @@ The notebook reads `runs/NAME/answers.parquet`, which `read.py` makes from the o
 
 ## What 64 answers show
 
-Swift Qwen4 35B-A3B (IQ2_S) answered 16 hard AIME problems 4 times each, at reasoning effort `high` and with at most 32,768 tokens. 36 answers ended right, 5 ended wrong and 23 never finished.
+Swift Qwen4 35B-A3B (IQ2_S) answered 16 hard AIME problems 4 times each, at reasoning effort `high` and with at most 32,768 tokens. 36 answers ended right, 5 ended wrong and 23 were unfinished at that limit. UkisAI allows 250,000 tokens for AIME 2026 [6], so some of the 23 may only have needed more.
 
 Every 1,024 tokens, `settled.py` asked for a trial answer on the side [4]. It warns after 3 equal trial answers in a row with a confidence of at least 0.9 [5], or after 12,288 tokens without a confident one.
 
@@ -50,13 +50,13 @@ Every 1,024 tokens, `settled.py` asked for a trial answer on the side [4]. It wa
 
 Each row is one answer. Dark means that the model was sure of its trial answer. The dot is the first warning.
 
-- **The warning does not separate overthinking from hard work.** Among answers longer than 12,288 tokens, it fires on 22 of the 23 that never finish, and also on 8 of the 10 that end right.
+- **The warning does not separate overthinking from hard work.** Among answers longer than 12,288 tokens, it fires on 22 of the 23 unfinished ones, and also on 8 of the 10 that end right.
 - **A settled answer does not tell you when the model will stop.** Right answers went on for 51 to 22,708 tokens after it.
 - **Sure does not mean right.** Of the trial answers with a confidence of at least 0.9, 46% were right.
 
 ![Trial answers in the long answers, coloured by right, same wrong answer and new wrong answer](docs/types.png)
 
-The same trial answers, coloured by what the model answered. The unfinished answers are not one kind of overthinking:
+The same trial answers, coloured by what the model answered. The unfinished answers are not all the same:
 
 - **7 had the right answer** and were still giving it when they ran out of tokens.
 - **3 gave one wrong answer** the whole time.
@@ -77,3 +77,4 @@ for t in src/test_*.py; do uv run "$t"; done
 3. Pipis et al., Wait, Wait, Wait... Why Do Reasoning Models Loop? [arXiv:2512.12895](https://arxiv.org/abs/2512.12895)
 4. Yang et al., Dynamic Early Exit in Reasoning Models. [arXiv:2504.15895](https://arxiv.org/abs/2504.15895)
 5. Liu and Wang, Answer Convergence as a Signal for Early Stopping in Reasoning. [arXiv:2506.02536](https://arxiv.org/abs/2506.02536)
+6. UkisAI, Swift Qwen4-35B-A3B. [Model card](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B)

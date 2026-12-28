@@ -15,7 +15,7 @@ from matplotlib.patches import Patch
 
 from settled import settled, warning
 
-RUNS = {"high": Path("../runs/high"), "xhigh": Path("../runs/xhigh")}
+RUNS = {p.parent.name: p.parent for p in sorted(Path("../runs").glob("*/answers.parquet"))}
 SHOW = "xhigh"
 TOKEN_FILE = None
 SURE, K, STUCK = 0.9, 3, 12288
@@ -39,11 +39,7 @@ plt.rcParams.update(
     }
 )
 
-answers = {
-    name: pl.read_parquet(path / "answers.parquet")
-    for name, path in RUNS.items()
-    if (path / "answers.parquet").exists()
-}
+answers = {name: pl.read_parquet(path / "answers.parquet") for name, path in RUNS.items()}
 SHOW = SHOW if SHOW in answers else next(iter(answers))
 
 # %% [markdown]
@@ -84,7 +80,7 @@ plt.show()
 # %% [markdown]
 # ## What the model would have answered at every point
 # Each row is one answer. The colour is the model's confidence in its trial
-# answer at that token. The dot is the first warning.
+# answer at that token. The dot is the first warning. All runs share one scale.
 
 
 # %%
@@ -103,32 +99,46 @@ def name_blocks(ax, names):
         )
 
 
-order = list(COLOR)
-rows = sorted(answers[SHOW].to_dicts(), key=lambda r: (order.index(r["label"]), r["thinking"]))
-every = min(t["token"] for r in rows for t in r["trials"])
-grid = np.full((len(rows), max(len(r["trials"]) for r in rows)), np.nan)
-for y, r in enumerate(rows):
-    grid[y, : len(r["trials"])] = [t["confidence"] if t["answer"] else 0 for t in r["trials"]]
-
-fig, ax = plt.subplots(figsize=(9, 0.13 * len(rows) + 1.2))
-image = ax.imshow(
-    grid,
-    aspect="auto",
-    cmap="Blues",
-    vmin=0,
-    vmax=1,
-    interpolation="none",
-    extent=(every / 2, (grid.shape[1] + 0.5) * every, len(rows), 0),
+every = min(t["token"] for df in answers.values() for r in df["trials"] for t in r)
+tall = max(len(df) for df in answers.values())
+fig, axes = plt.subplots(
+    1,
+    len(answers),
+    figsize=(7.5 * len(answers) + 1, 0.13 * tall + 1.2),
+    sharex=True,
+    squeeze=False,
 )
-hits = [(w[0], y + 0.5) for y, r in enumerate(rows) if (w := warning(r["trials"], K, SURE, STUCK))]
-if hits:
-    ax.scatter(
-        *zip(*hits), s=16, color="#f47230", edgecolor="white", linewidth=0.8, label="first warning"
+for ax, (name, df) in zip(axes[0], answers.items()):
+    rows = sorted(df.to_dicts(), key=lambda r: (list(COLOR).index(r["label"]), r["thinking"]))
+    grid = np.full((len(rows), max(len(r["trials"]) for r in rows)), np.nan)
+    for y, r in enumerate(rows):
+        grid[y, : len(r["trials"])] = [t["confidence"] if t["answer"] else 0 for t in r["trials"]]
+    image = ax.imshow(
+        grid,
+        aspect="auto",
+        cmap="Blues",
+        vmin=0,
+        vmax=1,
+        interpolation="none",
+        extent=(every / 2, (grid.shape[1] + 0.5) * every, len(rows), 0),
     )
-    ax.legend(frameon=False, labelcolor=SOFT, loc="lower right", bbox_to_anchor=(1, 1))
-name_blocks(ax, [r["label"] for r in rows])
-ax.set(yticks=[], xlabel="thinking tokens", title=f"Confidence of the trial answers, {SHOW}")
-fig.colorbar(image, ax=ax, label="confidence", shrink=0.6)
+    warned = [(warning(r["trials"], K, SURE, STUCK), y + 0.5) for y, r in enumerate(rows)]
+    ax.scatter(
+        [w[0] for w, _ in warned if w],
+        [y for w, y in warned if w],
+        s=16,
+        color="#f47230",
+        edgecolor="white",
+        linewidth=0.8,
+        label="first warning",
+    )
+    name_blocks(ax, [r["label"] for r in rows])
+    ax.set(yticks=[], xlabel="thinking tokens", title=f"Confidence of the trial answers, {name}")
+axes[0, -1].legend(frameon=False, labelcolor=SOFT, loc="lower right", bbox_to_anchor=(1, 1))
+fig.colorbar(image, ax=axes, label="confidence", shrink=0.6)
+axes[0, 0].set_xlim(
+    every / 2, (max(map(len, (t for df in answers.values() for t in df["trials"]))) + 0.5) * every
+)
 plt.show()
 
 # %% [markdown]
