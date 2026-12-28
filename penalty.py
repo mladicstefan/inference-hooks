@@ -24,7 +24,8 @@ might could another different reconsider rethink backtrack retry recheck revisit
 
 def label(answer, gold):
     """right, wrong or unfinished, by the last box in the text after the thinking."""
-    boxes = re.findall(r"\\boxed\{([^{}]*)\}", answer)
+    # shortcut: at most two levels of braces inside the box, count braces if answers nest deeper
+    boxes = re.findall(r"\\boxed\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}", answer)
     return "unfinished" if not boxes else "right" if boxes[-1].strip().lstrip("0") == str(gold).lstrip("0") else "wrong"
 
 
