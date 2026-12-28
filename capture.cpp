@@ -157,112 +157,152 @@ static void log_softmax(const float * x, int V, float * top) {
     for (int j = 0; j < K; j++) top[j] -= m + std::log(s);
 }
 
-int main(int argc, char ** argv) {
-    if (argc < 5) die("usage: capture model.gguf ids.txt out.cap 15,31,47,62 [-ub N] [-b N] [-ngl N] [-n GEN] [-temp T] [-seed S] [--no-cb] [-v]");
+struct Args {
+    const char * model, * ids, * out, * layers;
     int ub = 512, nb = 0, ngl = -1, gen = 0, seed = 0;
     float temp = 0;
     bool use_cb = true, verbose = false;
-    for (int i = 5; i < argc; i++) {
-        const std::string a = argv[i];
-        auto val = [&] { if (++i >= argc) die("missing value for " + a); return argv[i]; };
-        if (a == "-ub") ub = atoi(val());
-        else if (a == "-b") nb = atoi(val());
-        else if (a == "-ngl") ngl = atoi(val());
-        else if (a == "-n") gen = atoi(val());
-        else if (a == "-temp") temp = atof(val());
-        else if (a == "-seed") seed = atoi(val());
-        else if (a == "--no-cb") use_cb = false; // timing baseline: norms and residuals stay 0
-        else if (a == "-v") verbose = true;
-        else die("unknown option " + a);
-    }
-    nb = std::max(nb, ub);
+};
 
-    std::ifstream in(argv[2]);
+static Args parse_args(int argc, char ** argv) {
+    if (argc < 5) die("usage: capture model.gguf ids.txt out.cap 15,31,47,62 [-ub N] [-b N] [-ngl N] [-n GEN] [-temp T] [-seed S] [--no-cb] [-v]");
+    Args a;
+    a.model = argv[1]; a.ids = argv[2]; a.out = argv[3]; a.layers = argv[4];
+    for (int i = 5; i < argc; i++) {
+        const std::string o = argv[i];
+        auto val = [&] { if (++i >= argc) die("missing value for " + o); return argv[i]; };
+        if      (o == "-ub")     a.ub = atoi(val());
+        else if (o == "-b")      a.nb = atoi(val());
+        else if (o == "-ngl")    a.ngl = atoi(val());
+        else if (o == "-n")      a.gen = atoi(val());
+        else if (o == "-temp")   a.temp = atof(val());
+        else if (o == "-seed")   a.seed = atoi(val());
+        else if (o == "--no-cb") a.use_cb = false; // timing baseline: norms and residuals stay 0
+        else if (o == "-v")      a.verbose = true;
+        else die("unknown option " + o);
+    }
+    a.nb = std::max(a.nb, a.ub);
+    return a;
+}
+
+static std::vector<llama_token> read_tokens(const char * path) {
+    std::ifstream in(path);
     const std::string txt((std::istreambuf_iterator<char>(in)), {});
     std::vector<llama_token> toks;
     for (const char * p = txt.c_str(); *p;) {
         if (*p >= '0' && *p <= '9') toks.push_back(strtol(p, (char **) &p, 10)); else p++;
     }
-    if (toks.empty()) die("no token ids in " + std::string(argv[2]));
+    if (toks.empty()) die("no token ids in " + std::string(path));
+    return toks;
+}
 
-    if (!verbose) llama_log_set([](ggml_log_level l, const char * s, void *) { if (l == GGML_LOG_LEVEL_ERROR || l == GGML_LOG_LEVEL_WARN) fputs(s, stderr); }, nullptr);
-    llama_backend_init();
-    auto mp = llama_model_default_params();
-    mp.n_gpu_layers = ngl;
-    llama_model * model = llama_model_load_from_file(argv[1], mp);
-    if (!model) die("cannot load the model");
-    const llama_vocab * vocab = llama_model_get_vocab(model);
-    const int V = llama_vocab_n_tokens(vocab);
-
-    Cap c;
-    c.L = llama_model_n_layer(model); // trunk only, without the MTP block
-    c.E = llama_model_n_embd(model);
-    for (const char * p = argv[4]; *p;) {
-        c.res.push_back(strtol(p, (char **) &p, 10));
-        if (c.res.back() < 0 || c.res.back() >= c.L || c.res.size() > 8) die("bad layer list");
+static std::vector<int> parse_layers(const char * p, int L) {
+    std::vector<int> res;
+    while (*p) {
+        res.push_back(strtol(p, (char **) &p, 10));
+        if (res.back() < 0 || res.back() >= L || res.size() > 8) die("bad layer list");
         while (*p && (*p < '0' || *p > '9')) p++;
     }
-    c.set_layout();
-    for (llama_token t : toks) if (t >= V) die("token id " + std::to_string(t) + " is outside the vocabulary");
+    return res;
+}
 
-    auto cp = llama_context_default_params();
-    cp.n_ctx = toks.size() + gen; cp.n_batch = nb; cp.n_ubatch = ub;
-    cp.n_threads = cp.n_threads_batch = omp_get_max_threads(); // same as our loops: two pools of different size fight (set OMP_NUM_THREADS)
-    if (use_cb) { cp.cb_eval = on_eval; cp.cb_eval_user_data = &c; }
-    llama_context * ctx = llama_init_from_model(model, cp);
-    if (!ctx) die("cannot create the context");
-
+static llama_sampler * make_sampler(float temp, int seed) {
     llama_sampler * smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
     if (temp > 0) llama_sampler_chain_add(smpl, llama_sampler_init_temp(temp));
     llama_sampler_chain_add(smpl, temp > 0 ? llama_sampler_init_dist(seed) : llama_sampler_init_greedy());
+    return smpl;
+}
 
-    FILE * out = fopen(argv[3], "wb");
+static FILE * open_capture(const char * path, const Cap & c, int V) {
+    FILE * out = fopen(path, "wb");
     if (!out) die("cannot open the output file");
     int32_t h[16] = { MAGIC, 1, c.E, c.L, K, (int) c.res.size(), (int) c.rs, V };
     std::copy(c.res.begin(), c.res.end(), h + 8);
     fwrite(h, sizeof h, 1, out);
+    return out;
+}
 
+static void fill_batch(llama_batch_ext * batch, const std::vector<llama_token> & toks, size_t pos, int n) {
+    llama_batch_ext_clear(batch);
+    for (int i = 0; i < n; i++) {
+        const llama_pos p = pos + i;
+        if (llama_batch_ext_add_token(batch, 0, toks[p]) != i || !llama_batch_ext_set_pos(batch, i, &p) ||
+            !llama_batch_ext_set_output_logits(batch, i, true)) die("cannot fill the batch"); // logits for ALL tokens: else the last layer is cropped
+    }
+}
+
+// every tensor must have delivered exactly n rows, otherwise the names or the cropping changed
+static void check_rows(const Cap & c, int n) {
+    for (int i = 0; i < N_KIND*c.L; i++) if (c.fill[i] != n)
+        die("kind " + std::to_string(i/c.L) + " layer " + std::to_string(i%c.L) + ": got " + std::to_string(c.fill[i]) + " rows, expected " + std::to_string(n));
+}
+
+static void store_heads(Cap & c, llama_context * ctx, const llama_token * toks, int n, int V) {
+    std::vector<const float *> lg(n);
+    for (int i = 0; i < n; i++) if (!(lg[i] = llama_get_logits_ith(ctx, i))) die("missing logits");
+    #pragma omp parallel for
+    for (int i = 0; i < n; i++) {
+        Head & h = c.head(i);
+        h.token = toks[i];
+        top_k(lg[i], V, h.top_id, h.top_lp);
+        log_softmax(lg[i], V, h.top_lp);
+    }
+}
+
+int main(int argc, char ** argv) {
+    Args a = parse_args(argc, argv);
+    std::vector<llama_token> toks = read_tokens(a.ids);
+
+    if (!a.verbose) llama_log_set([](ggml_log_level l, const char * s, void *) { if (l == GGML_LOG_LEVEL_ERROR || l == GGML_LOG_LEVEL_WARN) fputs(s, stderr); }, nullptr);
+    llama_backend_init();
+    auto mp = llama_model_default_params();
+    mp.n_gpu_layers = a.ngl;
+    llama_model * model = llama_model_load_from_file(a.model, mp);
+    if (!model) die("cannot load the model");
+    const int V = llama_vocab_n_tokens(llama_model_get_vocab(model));
+
+    Cap c;
+    c.L = llama_model_n_layer(model); // trunk only, without the MTP block
+    c.E = llama_model_n_embd(model);
+    c.res = parse_layers(a.layers, c.L);
+    c.set_layout();
+    for (llama_token t : toks) if (t >= V) die("token id " + std::to_string(t) + " is outside the vocabulary");
+
+    auto cp = llama_context_default_params();
+    cp.n_ctx = toks.size() + a.gen; cp.n_batch = a.nb; cp.n_ubatch = a.ub;
+    cp.n_threads = cp.n_threads_batch = omp_get_max_threads(); // same as our loops: two pools of different size fight (set OMP_NUM_THREADS)
+    if (a.use_cb) { cp.cb_eval = on_eval; cp.cb_eval_user_data = &c; }
+    llama_context * ctx = llama_init_from_model(model, cp);
+    if (!ctx) die("cannot create the context");
+
+    llama_sampler * smpl = make_sampler(a.temp, a.seed);
+    FILE * out = open_capture(a.out, c, V);
     llama_batch_ext * batch = llama_batch_ext_init(ctx);
     const int64_t t0 = ggml_time_us();
     int64_t t_dec = 0;
     for (size_t pos = 0; pos < toks.size();) {
-        const int n = std::min<size_t>(nb, toks.size() - pos);
+        const int n = std::min<size_t>(a.nb, toks.size() - pos);
         c.rec.assign(n*c.rs, 0);
         c.fill.assign(N_KIND*c.L, 0);
-        llama_batch_ext_clear(batch);
-        for (int i = 0; i < n; i++) {
-            const llama_pos p = pos + i;
-            if (llama_batch_ext_add_token(batch, 0, toks[p]) != i || !llama_batch_ext_set_pos(batch, i, &p) ||
-                !llama_batch_ext_set_output_logits(batch, i, true)) die("cannot fill the batch"); // logits for ALL tokens: else the last layer is cropped
-        }
+        fill_batch(batch, toks, pos, n);
+
         const int64_t t1 = ggml_time_us();
-        if (int e = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) die("decode failed: " + std::to_string(e));
+        if (int e = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) die("decode failed: " + std::to_string(e)); // on_eval stores norms and residuals
         llama_synchronize(ctx);
         t_dec += ggml_time_us() - t1;
 
-        // every tensor must have delivered exactly n rows, otherwise the names or the cropping changed
-        for (int i = 0; use_cb && i < N_KIND*c.L; i++) if (c.fill[i] != n)
-            die("kind " + std::to_string(i/c.L) + " layer " + std::to_string(i%c.L) + ": got " + std::to_string(c.fill[i]) + " rows, expected " + std::to_string(n));
+        if (a.use_cb) check_rows(c, n);
         c.check = false;
-
-        std::vector<const float *> lg(n);
-        for (int i = 0; i < n; i++) if (!(lg[i] = llama_get_logits_ith(ctx, i))) die("missing logits");
-        #pragma omp parallel for
-        for (int i = 0; i < n; i++) {
-            Head & h = c.head(i);
-            h.token = toks[pos + i];
-            top_k(lg[i], V, h.top_id, h.top_lp);
-            log_softmax(lg[i], V, h.top_lp);
-        }
+        store_heads(c, ctx, toks.data() + pos, n, V);
         if (fwrite(c.rec.data(), c.rs, n, out) != (size_t) n) die("write failed (disk full?)");
         pos += n;
-        if (pos == toks.size() && gen > 0) { gen--; toks.push_back(llama_sampler_sample(smpl, ctx, -1)); } // live mode: one token per batch
+        if (pos == toks.size() && a.gen > 0) { a.gen--; toks.push_back(llama_sampler_sample(smpl, ctx, -1)); } // live mode: one token per batch
     }
     if (fclose(out)) die("write failed (disk full?)");
 
     printf("%zu tokens, %zu B/token, layers=%d embd=%d vocab=%d ub=%d cb=%d | decode %.3f s, total %.3f s\n",
-           toks.size(), c.rs, c.L, c.E, V, ub, use_cb, t_dec/1e6, (ggml_time_us() - t0)/1e6);
-    if (use_cb) printf("identity l_out[N] = l_out[N-1] + attn + ffn: max relative error %.2e%s\n", c.err, c.err > 1e-4 ? "  <-- WRONG TENSORS?" : " (ok)");
+           toks.size(), c.rs, c.L, c.E, V, a.ub, a.use_cb, t_dec/1e6, (ggml_time_us() - t0)/1e6);
+    if (a.use_cb) printf("identity l_out[N] = l_out[N-1] + attn + ffn: max relative error %.2e%s\n", c.err, c.err > 1e-4 ? "  <-- WRONG TENSORS?" : " (ok)");
     if (c.n_inf) printf("WARNING: %ld residual values overflowed float16 (|x| > 65504)\n", c.n_inf);
     return c.err > 1e-4;
 }
