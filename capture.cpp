@@ -24,38 +24,51 @@ static constexpr int K = 20, MAGIC = 0x50414351; // "QCAP"
 
 [[noreturn]] static void die(const std::string & s) { fprintf(stderr, "error: %s\n", s.c_str()); exit(1); }
 
+// the three tensors added to / forming the residual in src/models/qwen35.cpp
+enum Kind { ATTN, FFN, RESID, N_KIND, OTHER = -1 };
+
+struct Head { int32_t token, top_id[K]; float top_lp[K]; };
+
+// a record is Head | f32 norm[N_KIND][L] | f16 resid[res.size()][E]
 struct Cap {
-    int L, E;
+    int L, E;                      // number of layers, embedding size
     std::vector<int> res;          // layers whose full residual is kept
-    size_t rs, o_norm, o_res;      // record size and field offsets
+    size_t o_res, rs;              // offset of resid, record size
     std::vector<uint8_t> rec, raw; // records of the current batch, raw tensor bytes
     std::vector<float> f, prev, sum;
     std::vector<int> fill;         // rows received this batch, per [kind][layer]
     bool check = true;             // verify l_out[N] = l_out[N-1] + attn + ffn on the first batch
     double err = 0;
     long n_inf = 0;
+
+    void set_layout() {
+        o_res = sizeof(Head) + N_KIND*L*sizeof(float);
+        rs    = o_res + res.size()*E*sizeof(ggml_fp16_t);
+    }
+    Head        & head (int i)                 { return *(Head *) (rec.data() + i*rs); }
+    float       & norm (int i, Kind k, int il) { return ((float *) (rec.data() + i*rs + sizeof(Head)))[k*L + il]; }
+    ggml_fp16_t * resid(int i, int slot)       { return (ggml_fp16_t *) (rec.data() + i*rs + o_res) + slot*E; }
 };
 
-// the three tensors added to / forming the residual in src/models/qwen35.cpp; -1 = not ours
-static int kind_of(const char * name, int & il) {
-    static const struct { const char * pre; int kind; } T[] = {
-        { "attn_output-", 0 }, { "linear_attn_out-", 0 }, { "ffn_out-", 1 }, { "l_out-", 2 } };
+static Kind kind_of(const char * name, int & il) {
+    static const struct { const char * pre; Kind kind; } T[] = {
+        { "attn_output-", ATTN }, { "linear_attn_out-", ATTN }, { "ffn_out-", FFN }, { "l_out-", RESID } };
     for (const auto & t : T) {
         const size_t n = strlen(t.pre);
         if (strncmp(name, t.pre, n)) continue;
         char * end;
         il = strtol(name + n, &end, 10);
-        return end != name + n && !*end ? t.kind : -1; // rejects "l_out-3 (view)" and the like
+        return end != name + n && !*end ? t.kind : OTHER; // rejects "l_out-3 (view)" and the like
     }
-    return -1;
+    return OTHER;
 }
 
 static bool on_eval(ggml_tensor * t, bool ask, void * ud) {
     Cap & c = *(Cap *) ud;
     int il = -1;
-    const int k = kind_of(t->name, il);
+    const Kind k = kind_of(t->name, il);
     // linear layers also have an "attn_output-N": the raw delta-net output [128, 48, n_tokens] before gate and projection
-    if (ask) return k >= 0 && il < c.L && t->ne[0] == c.E;
+    if (ask) return k != OTHER && il < c.L && t->ne[0] == c.E;
 
     const int n = ggml_nelements(t) / c.E;
     int & fill = c.fill[k*c.L + il];
@@ -72,18 +85,17 @@ static bool on_eval(ggml_tensor * t, bool ask, void * ud) {
     }
 
     const auto slot = std::find(c.res.begin(), c.res.end(), il);
-    const bool keep = k == 2 && slot != c.res.end();
+    const bool keep = k == RESID && slot != c.res.end();
     long n_inf = 0;
     #pragma omp parallel for reduction(+ : n_inf)
     for (int i = 0; i < n; i++) {
         const float * r = x + (size_t) i*c.E;
-        uint8_t * rec = c.rec.data() + (size_t) (fill + i)*c.rs;
         double s = 0;
         #pragma omp simd reduction(+ : s)
         for (int j = 0; j < c.E; j++) s += (double) r[j]*r[j];
-        ((float *) (rec + c.o_norm))[k*c.L + il] = std::sqrt(s);
+        c.norm(fill + i, k, il) = std::sqrt(s);
         if (keep) {
-            ggml_fp16_t * h = (ggml_fp16_t *) (rec + c.o_res) + (slot - c.res.begin())*c.E;
+            ggml_fp16_t * h = c.resid(fill + i, slot - c.res.begin());
             ggml_fp32_to_fp16_row(r, h, c.E);
             for (int j = 0; j < c.E; j++) n_inf += (h[j] & 0x7c00) == 0x7c00; // |x| > 65504, or NaN
         }
@@ -92,9 +104,9 @@ static bool on_eval(ggml_tensor * t, bool ask, void * ud) {
 
     if (c.check) {
         const size_t N = (size_t) n*c.E;
-        if (k == 0) c.sum.assign(x, x + N);
-        if (k == 1) for (size_t j = 0; j < N; j++) c.sum[j] += x[j];
-        if (k == 2) {
+        if (k == ATTN) c.sum.assign(x, x + N);
+        if (k == FFN) for (size_t j = 0; j < N; j++) c.sum[j] += x[j];
+        if (k == RESID) {
             double d = 0, r = 0;
             if (il > 0) for (size_t j = 0; j < N; j++) { const double e = x[j] - (double) c.prev[j] - c.sum[j]; d += e*e; r += (double) x[j]*x[j]; }
             if (il > 0) c.err = std::max(c.err, std::sqrt(d/r));
@@ -164,9 +176,7 @@ int main(int argc, char ** argv) {
         if (c.res.back() < 0 || c.res.back() >= c.L || c.res.size() > 8) die("bad layer list");
         while (*p && (*p < '0' || *p > '9')) p++;
     }
-    c.o_norm = 4 + 8*K;
-    c.o_res  = c.o_norm + 12*c.L;
-    c.rs     = c.o_res + 2*c.E*c.res.size();
+    c.set_layout();
     for (llama_token t : toks) if (t >= V) die("token id " + std::to_string(t) + " is outside the vocabulary");
 
     auto cp = llama_context_default_params();
@@ -192,7 +202,7 @@ int main(int argc, char ** argv) {
     for (size_t pos = 0; pos < toks.size();) {
         const int n = std::min<size_t>(nb, toks.size() - pos);
         c.rec.assign(n*c.rs, 0);
-        c.fill.assign(3*c.L, 0);
+        c.fill.assign(N_KIND*c.L, 0);
         llama_batch_ext_clear(batch);
         for (int i = 0; i < n; i++) {
             const llama_pos p = pos + i;
@@ -205,7 +215,7 @@ int main(int argc, char ** argv) {
         t_dec += ggml_time_us() - t1;
 
         // every tensor must have delivered exactly n rows, otherwise the names or the cropping changed
-        for (int i = 0; use_cb && i < 3*c.L; i++) if (c.fill[i] != n)
+        for (int i = 0; use_cb && i < N_KIND*c.L; i++) if (c.fill[i] != n)
             die("kind " + std::to_string(i/c.L) + " layer " + std::to_string(i%c.L) + ": got " + std::to_string(c.fill[i]) + " rows, expected " + std::to_string(n));
         c.check = false;
 
@@ -213,9 +223,9 @@ int main(int argc, char ** argv) {
         for (int i = 0; i < n; i++) if (!(lg[i] = llama_get_logits_ith(ctx, i))) die("missing logits");
         #pragma omp parallel for
         for (int i = 0; i < n; i++) {
-            uint8_t * r = c.rec.data() + i*c.rs;
-            memcpy(r, &toks[pos + i], 4);
-            top_k(lg[i], V, (int32_t *) (r + 4), (float *) (r + 4 + 4*K));
+            Head & h = c.head(i);
+            h.token = toks[pos + i];
+            top_k(lg[i], V, h.top_id, h.top_lp);
         }
         if (fwrite(c.rec.data(), c.rs, n, out) != (size_t) n) die("write failed (disk full?)");
         pos += n;
