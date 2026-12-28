@@ -200,13 +200,16 @@ static std::vector<llama_token> read_tokens(const char * path) {
     return toks;
 }
 
+// integers separated by commas or spaces
 static std::vector<int> parse_layers(const char * p, int L) {
     std::vector<int> res;
     while (*p) {
-        res.push_back(strtol(p, (char **) &p, 10));
-        if (res.back() < 0 || res.back() >= L || res.size() > 8 ||
-            std::find(res.begin(), res.end() - 1, res.back()) != res.end() - 1) die("bad layer list");
-        while (*p && (*p < '0' || *p > '9')) p++;
+        char * end;
+        const long il = strtol(p, &end, 10);
+        const bool repeated = std::find(res.begin(), res.end(), il) != res.end(); // its second slot would stay zero
+        if (end == p || il < 0 || il >= L || repeated || res.size() == 8) die("bad layer list");
+        res.push_back(il);
+        p = end + strspn(end, ", ");
     }
     return res;
 }
