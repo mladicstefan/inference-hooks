@@ -51,7 +51,7 @@ Every 1,024 tokens, `settled.py` asked for a trial answer on the side [4]. It wa
 Each row is one answer. Dark means that the model was sure of its trial answer. The dot is the first warning.
 
 - **The warning does not separate overthinking from hard work.** Among answers longer than 12,288 tokens, it fires on all 22 unfinished ones, and also on 13 of the 14 that end right.
-- **A settled answer does not tell you when the model will stop.** Right answers went on for 17 to 20,533 tokens after it.
+- **A settled answer does not tell you when the model will stop.** Answers that ended right went on for 17 to 20,533 tokens after it.
 - **Sure does not mean right.** Of the trial answers with a confidence of at least 0.9, 48% were right.
 
 ![Trial answers in the long answers, coloured by right, same wrong answer and new wrong answer](docs/types.png)

@@ -177,39 +177,51 @@ def changes(r):
     return sum(a["answer"] != b["answer"] for a, b in zip(r["trials"], r["trials"][1:]))
 
 
-long = [r for r in answers[SHOW].to_dicts() if r["thinking"] > STUCK]
-long.sort(key=lambda r: (KINDS.index(kind(r)), r["thinking"], changes(r)))
-if long:
-    cells = np.full((len(long), max(len(r["trials"]) for r in long)), np.nan)
-    for y, r in enumerate(long):
-        given = [t["answer"] for t in r["trials"]]
-        for x, (answer, last) in enumerate(zip(given, [None, *given])):
-            cells[y, x] = 0 if answer == r["gold"] else 1 if answer == last else 2
-
-    fig, ax = plt.subplots(figsize=(9, 0.16 * len(long) + 1.2))
-    ax.imshow(
-        cells,
-        aspect="auto",
-        cmap=ListedColormap(list(CELLS.values())),
-        vmin=0,
-        vmax=2,
-        interpolation="none",
-        extent=(every / 2, (cells.shape[1] + 0.5) * every, len(long), 0),
+long = {
+    name: sorted(
+        (r for r in df.to_dicts() if r["thinking"] > STUCK),
+        key=lambda r: (KINDS.index(kind(r)), r["thinking"], changes(r)),
     )
-    ax.hlines(range(1, len(long)), *ax.get_xlim(), color="white", linewidth=1.5)
-    name_blocks(ax, [kind(r) for r in long])
-    ax.legend(
+    for name, df in answers.items()
+}
+long = {name: rows for name, rows in long.items() if rows}
+if long:
+    tall = max(map(len, long.values()))
+    fig, axes = plt.subplots(
+        1, len(long), figsize=(9 * len(long), 0.16 * tall + 1.2), sharex=True, squeeze=False
+    )
+    for ax, (name, rows) in zip(axes[0], long.items()):
+        cells = np.full((len(rows), max(len(r["trials"]) for r in rows)), np.nan)
+        for y, r in enumerate(rows):
+            given = [t["answer"] for t in r["trials"]]
+            for x, (answer, last) in enumerate(zip(given, [None, *given])):
+                cells[y, x] = 0 if answer == r["gold"] else 1 if answer == last else 2
+        ax.imshow(
+            cells,
+            aspect="auto",
+            cmap=ListedColormap(list(CELLS.values())),
+            vmin=0,
+            vmax=2,
+            interpolation="none",
+            extent=(every / 2, (cells.shape[1] + 0.5) * every, len(rows), 0),
+        )
+        ax.hlines(range(1, len(rows)), *ax.get_xlim(), color="white", linewidth=1.5)
+        name_blocks(ax, [kind(r) for r in rows])
+        ax.set(
+            yticks=[],
+            xlabel="thinking tokens",
+            title=f"Trial answers in answers longer than {STUCK:,} tokens, {name}",
+        )
+    axes[0, 0].set_xlim(
+        every / 2, (max(len(r["trials"]) for rows in long.values() for r in rows) + 0.5) * every
+    )
+    axes[0, -1].legend(
         handles=[Patch(color=c, label=x) for x, c in CELLS.items()],
         frameon=False,
         labelcolor=SOFT,
         ncols=3,
         loc="upper right",
         bbox_to_anchor=(1, -0.09),
-    )
-    ax.set(
-        yticks=[],
-        xlabel="thinking tokens",
-        title=f"Trial answers in answers longer than {STUCK:,} tokens, {SHOW}",
     )
     plt.show()
 
