@@ -117,7 +117,8 @@ static void check_identity(Cap & c, Kind k, int il, const float * x, size_t N) {
             d += e*e;
             r += (double) x[j]*x[j];
         }
-        c.err = std::max(c.err, std::sqrt(d/r));
+        const double e = d == 0 ? 0 : std::sqrt(d/r);
+        c.err = std::max(c.err, std::isnan(e) ? INFINITY : e); // max() would drop a NaN
     }
     c.prev.assign(x, x + N);
 }
@@ -305,7 +306,7 @@ int main(int argc, char ** argv) {
 
     printf("%zu tokens, %zu B/token, layers=%d embd=%d vocab=%d ub=%d cb=%d | decode %.3f s, total %.3f s\n",
            toks.size(), c.rs, c.L, c.E, V, a.ub, a.use_cb, t_dec/1e6, (ggml_time_us() - t0)/1e6);
-    if (a.use_cb) printf("identity l_out[N] = l_out[N-1] + attn + ffn: max relative error %.2e%s\n", c.err, c.err > 1e-4 ? "  <-- WRONG TENSORS?" : " (ok)");
+    if (a.use_cb) printf("identity l_out[N] = l_out[N-1] + attn + ffn: max relative error %.2e%s\n", c.err, c.err > 1e-4 ? "  <-- WRONG TENSORS, OR NaN/inf ACTIVATIONS?" : " (ok)");
     if (c.n_inf) printf("WARNING: %ld residual values overflowed float16 (|x| > 65504)\n", c.n_inf);
     return c.err > 1e-4;
 }
