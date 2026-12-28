@@ -59,26 +59,37 @@ This sends one prompt for each of 7 long, repetitive tasks, which is enough to m
 
 Both warnings only print. They do not stop the model, because some answers still end right after a warning.
 
-**The answer has settled.** Training methods such as Adaptive Entropy-Sparing [10] make a model overthink less. `settled.py` finds the overthinking that is left, without training. Every 512 tokens it closes the thinking on the side and lets the model write a trial answer. It warns after 3 equal trial answers in a row. Trial answers follow DEER [11] and stopping on equal answers follows Liu and Wang [12].
+**The answer has settled.** Training methods such as Adaptive Entropy-Sparing [10] make a model overthink less. `settled.py` looks for the overthinking that is left, without training. Every 512 tokens it closes the thinking on the side and lets the model write a trial answer. It warns after 3 equal trial answers in a row, each with a confidence of at least 0.9. The trial answers and their confidence follow DEER [11], and waiting for equal answers follows Liu and Wang [12].
 
 ```sh
-llama.cpp/build/bin/llama-server -m model.gguf -np 2 -c 70000 --port 8080 &
+llama.cpp/build/bin/llama-server -m model.gguf -np 2 -c 8192 --temp 0 --port 8080 &
 python3 settled.py http://localhost:8080 -ask "Grace weighs 125 pounds. Alex weighs 2 pounds less than 4 times what Grace weighs. What are their combined weights in pounds?" -every 128 -max 1400
 ```
 
-This is what Qwen3.5-0.8B does. The answer is 623:
+This is Qwen3.5-0.8B on a GPU. The answer is 623:
 
 ```
-token    128: would answer 147 (confidence 0.29)
-token    256: would answer 623 (confidence 0.96)
+token    128: would answer 147 (confidence 0.44)
+token    256: would answer 220 (confidence 0.37)
 token    384: would answer 623 (confidence 0.99)
 token    512: would answer 623 (confidence 0.98)
+token    640: would answer 623 (confidence 0.99)
 WARNING: the same answer 3 times in a row, the model may be overthinking
 ...
-token   1408: would answer 623 (confidence 0.98)
+still thinking after 1408 tokens
 ```
 
 `python3 settled.py URL answers.jsonl out.jsonl` does the same for saved answers. Each line needs `tokens`, `prompt_tokens`, and for the summary table the correct answer as `gold`.
+
+A warning is a hint, not a stopping rule. This is what stopping would have done to 64 answers of Swift Qwen4 35B-A3B (IQ2_S) to 16 hard AIME problems, with at most 32,768 tokens each. The settings come from the 8 problems of 2025:
+
+| | Right, 2025 | Right, 2026 | Tokens |
+|---|---|---|---|
+| As it ran | 17 of 32 | 19 of 32 | 1,173,371 |
+| Trial answer at the warning | 17 | 19 | 887,215 |
+| Trial answer at 20,480 tokens for every answer | 18 | 22 | 867,864 |
+
+A fixed limit does at least as well as the warning, partly because it forces an answer where the model was cut off. Confidence matters more than repetition: 55% of the trial answers above 0.97 were right, and none of the 419 below 0.5.
 
 **The text repeats.** Entropy-Sparing targets uncertain tokens and leaves out repetitive loops, whose entropy is low [10]. `capture` warns about those when it generates (`-n`), as soon as the last 40 tokens already appeared earlier in the answer.
 
