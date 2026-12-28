@@ -16,7 +16,7 @@ The values in the picture are illustrative.
 ```sh
 git clone --depth 1 --branch b13759 https://github.com/ggml-org/llama.cpp
 cmake -S llama.cpp -B llama.cpp/build -DCMAKE_BUILD_TYPE=Release
-cmake --build llama.cpp/build --target llama -j
+cmake --build llama.cpp/build --target llama llama-server -j
 ./build.sh llama.cpp "$PWD/llama.cpp/build/bin"
 
 ./capture model.gguf ids.txt out.cap l_out-5,l_out-23
@@ -48,11 +48,12 @@ X = df["l_out-23"].to_numpy()[start + 1:end]  # tokens x embedding
 ## Make a model loop
 
 ```sh
-llama-server -m model.gguf -np 4 -c 136000 &
-python3 loops.py http://localhost:8080 loops.jsonl
+llama.cpp/build/bin/llama-server -m model.gguf -np 4 -c 8192 &
+curl --retry 60 --retry-all-errors --retry-delay 1 -sf http://localhost:8080/health
+python3 loops.py http://localhost:8080 loops.jsonl -n 1 -max 1500
 ```
 
-`loops.py` sends 70 long, repetitive tasks and counts the answers that loop, that run out of tokens, and that finish. The tasks follow LoopBench [8], whose data is not published. A loop is a block of text that repeats at least 4 times back to back and covers at least 500 characters. Decoding is greedy unless you set `-temp`, because models loop most at low temperature [9]. Each answer gets up to 32,768 tokens, so each server slot needs about 34,000 tokens of context. Each line of the output has the token ids for `capture` and the position of the token where the loop starts.
+This sends one prompt for each of 7 long, repetitive tasks, which is enough to make a small model loop. `loops.py` counts the answers that loop, that run out of tokens, and that finish. The tasks follow LoopBench [8], whose data is not published. A loop is a block of text that repeats at least 4 times back to back and covers at least 500 characters. Decoding is greedy unless you set `-temp`, because models loop most at low temperature [9]. Without `-n` and `-max` it sends 70 prompts and gives each answer up to 32,768 tokens. That takes hours on a CPU, and each server slot needs about 34,000 tokens of context (`-c 136000`). Each line of the output has the token ids for `capture` and the position of the token where the loop starts.
 
 ## Look inside a loop
 
@@ -60,11 +61,11 @@ python3 loops.py http://localhost:8080 loops.jsonl
 python3 inside.py loops.jsonl model.gguf l_out-23
 ```
 
-`inside.py` replays every answer that looped through `capture` and compares the copies of the repeated block. For each copy it prints the mean probability of the most likely token, the mean entropy in nats, the chance of sampling the whole copy word for word at temperature 1, and the cosine similarity between the residual at each token and the residual one copy earlier. It needs numpy and polars.
+`inside.py` replays every answer that looped through `capture` and compares the copies of the repeated block. For each copy it prints the mean probability of the most likely token, the mean entropy of the 20 saved tokens in nats, the chance of sampling the whole copy word for word at temperature 1, and the cosine similarity between the residual at each token and the residual one copy earlier. It needs numpy and polars. The entropy is a lower bound, because it leaves out the rest of the vocabulary. In the example below the full value is 0.970 before the loop, and the same as in the table from copy 3 on.
 
 This is Qwen3.5-0.8B on the Tower of Hanoi with 8 disks, greedy, with 1,500 tokens per answer. It repeats a block of 144 tokens:
 
-| | Top-1 probability | Entropy | Chance of the copy | Similarity, layer 23 |
+| | Top-1 probability | Entropy, top 20 | Chance of the copy | Similarity, layer 23 |
 |---|---|---|---|---|
 | Before the loop | 0.732 | 0.800 | | |
 | Copy 1 | 0.798 | 0.605 | 0.0% | |

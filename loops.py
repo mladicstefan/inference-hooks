@@ -7,6 +7,7 @@ That paper gives each answer 30K tokens. A small limit cuts answers off before t
 import argparse
 import json
 import random
+import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from urllib.request import Request, urlopen
@@ -88,6 +89,14 @@ def main():
     ap.add_argument("-max", type=int, default=32768, help="tokens per answer")
     ap.add_argument("-parallel", type=int, default=4, help="the server's slot count")
     a = ap.parse_args()
+    a.url = a.url.rstrip("/")
+    try:
+        with urlopen(a.url + "/props") as r:
+            slot = json.load(r)["default_generation_settings"]["n_ctx"]
+    except OSError as e:
+        sys.exit(f"no answer from {a.url}: {e}. Is llama-server running and the model loaded?")
+    if slot < a.max + 256:
+        sys.exit(f"each server slot holds {slot} tokens, -max {a.max} needs {a.max + 256}: raise -c or lower -max")
 
     def post(path, **body):
         with urlopen(Request(a.url + path, json.dumps(body).encode(), {"Content-Type": "application/json"})) as r:
@@ -113,6 +122,7 @@ def main():
         for row in pool.map(run, jobs):
             print(json.dumps(row), file=f, flush=True)
             count[row["task"], row["end"]] += 1
+            print(f"{row['task']} {row['i']}: {row['end']}", flush=True)
     ends = ("loop", "cut off", "finished")
     print(f"{'task':15}" + "".join(f"{e:>10}" for e in ends))
     for task in TASKS:
