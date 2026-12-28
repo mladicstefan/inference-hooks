@@ -1,5 +1,4 @@
 capture
-runs/
 .venv/
 *.parquet
 *.cap
@@ -7,3 +6,5 @@ llama.cpp
 *.jsonl
 __pycache__/
 *.ids
+runs/*/*
+!runs/*/answers.parquet

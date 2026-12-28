@@ -127,7 +127,7 @@ uv run src/penalty.py http://localhost:8080 answers.jsonl penalty.jsonl -samplin
 
 ## Look at a run
 
-`src/explore.py` is a notebook in `# %%` cells, for VS Code or Jupyter. Put one folder per run in `runs/`, in the repository root next to `src/`, for example `runs/high`:
+`src/explore.py` is a notebook in `# %%` cells, for VS Code or Jupyter. Put one folder per run in `runs/`, in the repository root next to `src/`, for example `runs/high`. That one is included, without the token ids: it holds the 64 answers from the tables above.
 
 | File | Rows | Made by |
 |---|---|---|
