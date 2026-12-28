@@ -10,7 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import polars as pl
 
-from settled import settled, stuck
+from settled import settled, warning
 
 RUNS = {"high": Path("runs/high"), "xhigh": Path("runs/xhigh")}
 SHOW = "xhigh"             # the run in the cells about single answers
@@ -50,11 +50,6 @@ plt.show()
 
 
 # %%
-def warning(trials):
-    """The first trial that warns, settled or stuck."""
-    return min((t for t in (settled(trials, K, SURE), stuck(trials, SURE, STUCK)) if t), key=lambda t: t["token"], default=None)
-
-
 order = list(COLOR)
 rows = sorted(answers[SHOW].to_dicts(), key=lambda r: (order.index(r["label"]), r["thinking"]))
 every = min(t["token"] for r in rows for t in r["trials"])
@@ -64,7 +59,7 @@ for y, r in enumerate(rows):
 
 fig, ax = plt.subplots(figsize=(9, 0.13 * len(rows) + 1.2))
 image = ax.imshow(grid, aspect="auto", cmap="Blues", vmin=0, vmax=1, interpolation="none", extent=(every / 2, (grid.shape[1] + 0.5) * every, len(rows), 0))
-hits = [(t["token"], y + 0.5) for y, r in enumerate(rows) if (t := warning(r["trials"]))]
+hits = [(w[0], y + 0.5) for y, r in enumerate(rows) if (w := warning(r["trials"], K, SURE, STUCK))]
 if hits:
     ax.scatter(*zip(*hits), s=16, color="#f47230", edgecolor="white", linewidth=0.8, label="first warning")
     ax.legend(frameon=False, labelcolor=SOFT, loc="lower right", bbox_to_anchor=(1, 1))

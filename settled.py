@@ -38,6 +38,13 @@ def stuck(trials, sure, tokens):
     return None
 
 
+def warning(trials, k=3, sure=0.9, tokens=12288):
+    """(token, reason) of the first warning, or None."""
+    found = [(t["token"], why) for t, why in ((settled(trials, k, sure), f"the same answer {k} times in a row"),
+                                              (stuck(trials, sure, tokens), f"no sure answer in the last {tokens} tokens")) if t]
+    return min(found, default=None)
+
+
 def summary(rows, sure):
     """What a warning for a settled answer would have been worth, for rows that carry the correct answer in "gold"."""
     total = sum(r["thinking"] for r in rows)
@@ -85,11 +92,6 @@ def main():
         return {"token": len(ids) - start, "answer": r["content"].strip(), "confidence": exp(sum(lp) / max(1, len(lp))),
                 "read": r["timings"]["prompt_n"]}
 
-    def warning(trials):
-        found = [(t["token"], why) for t, why in ((settled(trials, a.k, a.sure), f"the same answer {a.k} times in a row"),
-                                                  (stuck(trials, a.sure, a.stuck), f"no sure answer in the last {a.stuck} tokens")) if t]
-        return min(found, default=None)
-
     if a.ask:
         ids = post("/tokenize", content=post("/apply-template", messages=[{"role": "user", "content": a.ask}])["prompt"], add_special=True)["tokens"]
         start, trials, warned, stop = len(ids), [], False, None
@@ -102,7 +104,7 @@ def main():
             trials.append(trial(ids, 1, start))
             t = trials[-1]
             print(f"token {t['token']:6}: would answer {t['answer']} (confidence {t['confidence']:.2f})", flush=True)
-            if not warned and (w := warning(trials)):
+            if not warned and (w := warning(trials, a.k, a.sure, a.stuck)):
                 warned = True
                 print(f"WARNING: {w[1]}, the model may be overthinking", flush=True)
         print(f"still thinking after {len(ids) - start} tokens" if stop is None else f"thinking ended after {stop} tokens")
@@ -127,7 +129,7 @@ def main():
     with open(a.files[1], "w") as f, ThreadPoolExecutor(a.parallel) as pool:
         for row in pool.map(replay, rows):
             print(json.dumps(row), file=f, flush=True)
-            w = warning(row["trials"])
+            w = warning(row["trials"], a.k, a.sure, a.stuck)
             print(f"{row['thinking']:6} tokens of thinking, " + (f"warning at token {w[0]}: {w[1]}" if w else "no warning"), flush=True)
     if all("gold" in r for r in rows):
         summary(rows, a.sure)

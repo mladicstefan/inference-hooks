@@ -106,6 +106,12 @@ A fixed limit does at least as well as the warning, partly because it forces an 
 
 Too early means before the trial answers stay right. The fixed limit catches all 23 because every unfinished answer ran to 32,768 tokens. It does not say whether the model has an answer.
 
+**Act on the warning.** Lotfi et al. make 50 words such as "wait" and "but" less likely at every token, without any training [13]. `penalty.py` does that only from the first warning on. `-by 0` continues from the same points without a penalty, as the control, and `-always` penalises from the first token:
+
+```sh
+uv run penalty.py http://localhost:8080 answers.jsonl penalty.jsonl -sampling '{"temperature": 1, "top_k": 20, "top_p": 0.95}'
+```
+
 **The text repeats.** Entropy-Sparing targets uncertain tokens and leaves out repetitive loops, whose entropy is low [10]. `capture` warns about those when it generates (`-n`), as soon as the last 40 tokens already appeared earlier in the answer.
 
 ## Look at a run
@@ -163,3 +169,4 @@ This is Qwen3.5-0.8B on the Tower of Hanoi with 8 disks, greedy, with 1,500 toke
 10. Jiang et al., Adaptive Entropy-Sparing for Efficient Reasoning. [arXiv:2611.11901](https://arxiv.org/abs/2611.11901)
 11. Yang et al., Dynamic Early Exit in Reasoning Models. [arXiv:2504.15895](https://arxiv.org/abs/2504.15895)
 12. Liu and Wang, Answer Convergence as a Signal for Early Stopping in Reasoning. [arXiv:2506.02536](https://arxiv.org/abs/2506.02536)
+13. Lotfi et al., Quantized Reasoning Models Think They Need to Think Longer, but They Do Not. [arXiv:2606.00206](https://arxiv.org/abs/2606.00206)
