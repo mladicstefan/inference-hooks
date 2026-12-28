@@ -10,6 +10,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import polars as pl
+from matplotlib.colors import ListedColormap
+from matplotlib.patches import Patch
 
 from settled import settled, warning
 
@@ -86,6 +88,21 @@ plt.show()
 
 
 # %%
+def name_blocks(ax, names):
+    for name in dict.fromkeys(names):
+        a, n = names.index(name), names.count(name)
+        ax.axhline(a, color=INK, linewidth=0.8)
+        ax.text(
+            -0.01,
+            a + n / 2,
+            f"{name}, {n}",
+            transform=ax.get_yaxis_transform(),
+            ha="right",
+            va="center",
+            color=INK,
+        )
+
+
 order = list(COLOR)
 rows = sorted(answers[SHOW].to_dicts(), key=lambda r: (order.index(r["label"]), r["thinking"]))
 every = min(t["token"] for r in rows for t in r["trials"])
@@ -109,22 +126,82 @@ if hits:
         *zip(*hits), s=16, color="#f47230", edgecolor="white", linewidth=0.8, label="first warning"
     )
     ax.legend(frameon=False, labelcolor=SOFT, loc="lower right", bbox_to_anchor=(1, 1))
-edges = np.cumsum([0, *(sum(r["label"] == x for r in rows) for x in order)])
-for a, b, label in zip(edges, edges[1:], order):
-    if b > a:
-        ax.axhline(a, color=INK, linewidth=0.8)
-        ax.text(
-            -0.01,
-            (a + b) / 2,
-            f"{label}, {b - a}",
-            transform=ax.get_yaxis_transform(),
-            ha="right",
-            va="center",
-            color=INK,
-        )
+name_blocks(ax, [r["label"] for r in rows])
 ax.set(yticks=[], xlabel="thinking tokens", title=f"Confidence of the trial answers, {SHOW}")
 fig.colorbar(image, ax=ax, label="confidence", shrink=0.6)
 plt.show()
+
+# %% [markdown]
+# ## Which answer it gave at every point
+# Only the answers that are long enough for both warnings. Their length does not show whether the
+# model has the right answer, holds on to a wrong one, or keeps changing its answer.
+
+
+# %%
+def kind(r):
+    given = {t["answer"] for t in r["trials"]}
+    if r["label"] != "unfinished":
+        return f"ended {r['label']}"
+    if r["gold"] in given:
+        return "unfinished, had the right answer"
+    return (
+        "unfinished, one wrong answer" if len(given) == 1 else "unfinished, several wrong answers"
+    )
+
+
+KINDS = [
+    "ended right",
+    "ended wrong",
+    "unfinished, had the right answer",
+    "unfinished, one wrong answer",
+    "unfinished, several wrong answers",
+]
+CELLS = {
+    "right answer": "#257de0",
+    "same wrong answer as before": "#f47230",
+    "new wrong answer": "#c9c9c9",
+}
+
+
+def changes(r):
+    return sum(a["answer"] != b["answer"] for a, b in zip(r["trials"], r["trials"][1:]))
+
+
+long = [r for r in answers[SHOW].to_dicts() if r["thinking"] > STUCK]
+long.sort(key=lambda r: (KINDS.index(kind(r)), r["thinking"], changes(r)))
+if long:
+    cells = np.full((len(long), max(len(r["trials"]) for r in long)), np.nan)
+    for y, r in enumerate(long):
+        given = [t["answer"] for t in r["trials"]]
+        for x, (answer, last) in enumerate(zip(given, [None, *given])):
+            cells[y, x] = 0 if answer == r["gold"] else 1 if answer == last else 2
+
+    fig, ax = plt.subplots(figsize=(9, 0.16 * len(long) + 1.2))
+    ax.imshow(
+        cells,
+        aspect="auto",
+        cmap=ListedColormap(list(CELLS.values())),
+        vmin=0,
+        vmax=2,
+        interpolation="none",
+        extent=(every / 2, (cells.shape[1] + 0.5) * every, len(long), 0),
+    )
+    ax.hlines(range(1, len(long)), *ax.get_xlim(), color="white", linewidth=1.5)
+    name_blocks(ax, [kind(r) for r in long])
+    ax.legend(
+        handles=[Patch(color=c, label=x) for x, c in CELLS.items()],
+        frameon=False,
+        labelcolor=SOFT,
+        ncols=3,
+        loc="upper right",
+        bbox_to_anchor=(1, -0.09),
+    )
+    ax.set(
+        yticks=[],
+        xlabel="thinking tokens",
+        title=f"Trial answers in answers longer than {STUCK:,} tokens, {SHOW}",
+    )
+    plt.show()
 
 # %% [markdown]
 # ## What each stop rule would have done
@@ -217,3 +294,5 @@ if files:
     low.set(xlabel="token", ylabel="token", title=f"Similarity of the state at {tap}")
     fig.colorbar(image, ax=low, label="cosine similarity", shrink=0.6)
     plt.show()
+else:
+    print(f"no token files in {RUNS[SHOW]}, make them with capture and read.py")
