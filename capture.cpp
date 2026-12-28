@@ -1,0 +1,231 @@
+// capture: replay token ids through a qwen35 GGUF and save per-token internals.
+//
+// capture model.gguf ids.txt out.cap 15,31,47,62 [-ub 512] [-b 512] [-ngl -1] [-n GEN] [-temp T] [-seed S] [--no-cb] [-v]
+//
+// ids.txt: any text whose integers are the token ids (a JSON array works).
+// out.cap: 64-byte header, then one fixed-size record per token, so numpy can memmap it (see read.py):
+//   i32 token | i32 top_id[20] | f32 top_logprob[20] | f32 norm[3][n_layer] (attn, ffn, resid) | f16 resid[n_res][n_embd]
+// Record i is the state after reading token i, so its top-20 predicts token i+1.
+#include "ggml-backend.h"
+#include "ggml.h"
+#include "llama.h"
+#include <omp.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+static constexpr int K = 20, MAGIC = 0x50414351; // "QCAP"
+
+[[noreturn]] static void die(const std::string & s) { fprintf(stderr, "error: %s\n", s.c_str()); exit(1); }
+
+struct Cap {
+    int L, E;
+    std::vector<int> res;          // layers whose full residual is kept
+    size_t rs, o_norm, o_res;      // record size and field offsets
+    std::vector<uint8_t> rec, raw; // records of the current batch, raw tensor bytes
+    std::vector<float> f, prev, sum;
+    std::vector<int> fill;         // rows received this batch, per [kind][layer]
+    bool check = true;             // verify l_out[N] = l_out[N-1] + attn + ffn on the first batch
+    double err = 0;
+    long n_inf = 0;
+};
+
+// the three tensors added to / forming the residual in src/models/qwen35.cpp; -1 = not ours
+static int kind_of(const char * name, int & il) {
+    static const struct { const char * pre; int kind; } T[] = {
+        { "attn_output-", 0 }, { "linear_attn_out-", 0 }, { "ffn_out-", 1 }, { "l_out-", 2 } };
+    for (const auto & t : T) {
+        const size_t n = strlen(t.pre);
+        if (strncmp(name, t.pre, n)) continue;
+        char * end;
+        il = strtol(name + n, &end, 10);
+        return end != name + n && !*end ? t.kind : -1; // rejects "l_out-3 (view)" and the like
+    }
+    return -1;
+}
+
+static bool on_eval(ggml_tensor * t, bool ask, void * ud) {
+    Cap & c = *(Cap *) ud;
+    int il = -1;
+    const int k = kind_of(t->name, il);
+    // linear layers also have an "attn_output-N": the raw delta-net output [128, 48, n_tokens] before gate and projection
+    if (ask) return k >= 0 && il < c.L && t->ne[0] == c.E;
+
+    const int n = ggml_nelements(t) / c.E;
+    int & fill = c.fill[k*c.L + il];
+    if (!ggml_is_contiguous(t))                    die(std::string("unexpected layout of ") + t->name);
+    if ((size_t) (fill + n)*c.rs > c.rec.size())   die(std::string("too many rows of ")     + t->name);
+
+    c.raw.resize(ggml_nbytes(t));
+    ggml_backend_tensor_get(t, c.raw.data(), 0, c.raw.size());
+    const float * x = (const float *) c.raw.data();
+    if (t->type != GGML_TYPE_F32) { // BF16/F16 activations; today llama.cpp forces F32 when cb_eval is set
+        c.f.resize(ggml_nelements(t));
+        ggml_get_type_traits(t->type)->to_float(c.raw.data(), c.f.data(), c.f.size());
+        x = c.f.data();
+    }
+
+    const auto slot = std::find(c.res.begin(), c.res.end(), il);
+    const bool keep = k == 2 && slot != c.res.end();
+    long n_inf = 0;
+    #pragma omp parallel for reduction(+ : n_inf)
+    for (int i = 0; i < n; i++) {
+        const float * r = x + (size_t) i*c.E;
+        uint8_t * rec = c.rec.data() + (size_t) (fill + i)*c.rs;
+        double s = 0;
+        #pragma omp simd reduction(+ : s)
+        for (int j = 0; j < c.E; j++) s += (double) r[j]*r[j];
+        ((float *) (rec + c.o_norm))[k*c.L + il] = std::sqrt(s);
+        if (keep) {
+            ggml_fp16_t * h = (ggml_fp16_t *) (rec + c.o_res) + (slot - c.res.begin())*c.E;
+            ggml_fp32_to_fp16_row(r, h, c.E);
+            for (int j = 0; j < c.E; j++) n_inf += (h[j] & 0x7c00) == 0x7c00; // |x| > 65504, or NaN
+        }
+    }
+    c.n_inf += n_inf;
+
+    if (c.check) {
+        const size_t N = (size_t) n*c.E;
+        if (k == 0) c.sum.assign(x, x + N);
+        if (k == 1) for (size_t j = 0; j < N; j++) c.sum[j] += x[j];
+        if (k == 2) {
+            double d = 0, r = 0;
+            if (il > 0) for (size_t j = 0; j < N; j++) { const double e = x[j] - (double) c.prev[j] - c.sum[j]; d += e*e; r += (double) x[j]*x[j]; }
+            if (il > 0) c.err = std::max(c.err, std::sqrt(d/r));
+            c.prev.assign(x, x + N);
+        }
+    }
+    fill += n;
+    return true;
+}
+
+static void top_k(const float * lg, int V, int32_t * id, float * lp) {
+    int n = 0;
+    for (int v = 0; v < V; v++) { // insertion into a sorted top-K; ties keep the lower id
+        if (n == K && lg[v] <= lp[K - 1]) continue;
+        int j = n < K ? n++ : K - 1;
+        for (; j > 0 && lp[j - 1] < lg[v]; j--) { lp[j] = lp[j - 1]; id[j] = id[j - 1]; }
+        lp[j] = lg[v]; id[j] = v;
+    }
+    const float m = lp[0];
+    double s = 0;
+    for (int v = 0; v < V; v++) s += std::exp(lg[v] - m);
+    for (int j = 0; j < K; j++) lp[j] -= m + std::log(s); // log-softmax over the whole vocabulary
+}
+
+int main(int argc, char ** argv) {
+    if (argc < 5) die("usage: capture model.gguf ids.txt out.cap 15,31,47,62 [-ub N] [-b N] [-ngl N] [-n GEN] [-temp T] [-seed S] [--no-cb] [-v]");
+    int ub = 512, nb = 0, ngl = -1, gen = 0, seed = 0;
+    float temp = 0;
+    bool use_cb = true, verbose = false;
+    for (int i = 5; i < argc; i++) {
+        const std::string a = argv[i];
+        auto val = [&] { if (++i >= argc) die("missing value for " + a); return argv[i]; };
+        if (a == "-ub") ub = atoi(val());
+        else if (a == "-b") nb = atoi(val());
+        else if (a == "-ngl") ngl = atoi(val());
+        else if (a == "-n") gen = atoi(val());
+        else if (a == "-temp") temp = atof(val());
+        else if (a == "-seed") seed = atoi(val());
+        else if (a == "--no-cb") use_cb = false; // timing baseline: norms and residuals stay 0
+        else if (a == "-v") verbose = true;
+        else die("unknown option " + a);
+    }
+    nb = std::max(nb, ub);
+
+    std::ifstream in(argv[2]);
+    const std::string txt((std::istreambuf_iterator<char>(in)), {});
+    std::vector<llama_token> toks;
+    for (const char * p = txt.c_str(); *p;) {
+        if (*p >= '0' && *p <= '9') toks.push_back(strtol(p, (char **) &p, 10)); else p++;
+    }
+    if (toks.empty()) die("no token ids in " + std::string(argv[2]));
+
+    if (!verbose) llama_log_set([](ggml_log_level l, const char * s, void *) { if (l == GGML_LOG_LEVEL_ERROR || l == GGML_LOG_LEVEL_WARN) fputs(s, stderr); }, nullptr);
+    llama_backend_init();
+    auto mp = llama_model_default_params();
+    mp.n_gpu_layers = ngl;
+    llama_model * model = llama_model_load_from_file(argv[1], mp);
+    if (!model) die("cannot load the model");
+    const llama_vocab * vocab = llama_model_get_vocab(model);
+    const int V = llama_vocab_n_tokens(vocab);
+
+    Cap c;
+    c.L = llama_model_n_layer(model); // trunk only, without the MTP block
+    c.E = llama_model_n_embd(model);
+    for (const char * p = argv[4]; *p;) {
+        c.res.push_back(strtol(p, (char **) &p, 10));
+        if (c.res.back() < 0 || c.res.back() >= c.L || c.res.size() > 8) die("bad layer list");
+        while (*p && (*p < '0' || *p > '9')) p++;
+    }
+    c.o_norm = 4 + 8*K;
+    c.o_res  = c.o_norm + 12*c.L;
+    c.rs     = c.o_res + 2*c.E*c.res.size();
+    for (llama_token t : toks) if (t >= V) die("token id " + std::to_string(t) + " is outside the vocabulary");
+
+    auto cp = llama_context_default_params();
+    cp.n_ctx = toks.size() + gen; cp.n_batch = nb; cp.n_ubatch = ub;
+    cp.n_threads = cp.n_threads_batch = omp_get_max_threads(); // same as our loops: two pools of different size fight (set OMP_NUM_THREADS)
+    if (use_cb) { cp.cb_eval = on_eval; cp.cb_eval_user_data = &c; }
+    llama_context * ctx = llama_init_from_model(model, cp);
+    if (!ctx) die("cannot create the context");
+
+    llama_sampler * smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    if (temp > 0) llama_sampler_chain_add(smpl, llama_sampler_init_temp(temp));
+    llama_sampler_chain_add(smpl, temp > 0 ? llama_sampler_init_dist(seed) : llama_sampler_init_greedy());
+
+    FILE * out = fopen(argv[3], "wb");
+    if (!out) die("cannot open the output file");
+    int32_t h[16] = { MAGIC, 1, c.E, c.L, K, (int) c.res.size(), (int) c.rs, V };
+    std::copy(c.res.begin(), c.res.end(), h + 8);
+    fwrite(h, sizeof h, 1, out);
+
+    llama_batch_ext * batch = llama_batch_ext_init(ctx);
+    const int64_t t0 = ggml_time_us();
+    int64_t t_dec = 0;
+    for (size_t pos = 0; pos < toks.size();) {
+        const int n = std::min<size_t>(nb, toks.size() - pos);
+        c.rec.assign(n*c.rs, 0);
+        c.fill.assign(3*c.L, 0);
+        llama_batch_ext_clear(batch);
+        for (int i = 0; i < n; i++) {
+            const llama_pos p = pos + i;
+            if (llama_batch_ext_add_token(batch, 0, toks[p]) != i || !llama_batch_ext_set_pos(batch, i, &p) ||
+                !llama_batch_ext_set_output_logits(batch, i, true)) die("cannot fill the batch"); // logits for ALL tokens: else the last layer is cropped
+        }
+        const int64_t t1 = ggml_time_us();
+        if (int e = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) die("decode failed: " + std::to_string(e));
+        llama_synchronize(ctx);
+        t_dec += ggml_time_us() - t1;
+
+        // every tensor must have delivered exactly n rows, otherwise the names or the cropping changed
+        for (int i = 0; use_cb && i < 3*c.L; i++) if (c.fill[i] != n)
+            die("kind " + std::to_string(i/c.L) + " layer " + std::to_string(i%c.L) + ": got " + std::to_string(c.fill[i]) + " rows, expected " + std::to_string(n));
+        c.check = false;
+
+        std::vector<const float *> lg(n);
+        for (int i = 0; i < n; i++) if (!(lg[i] = llama_get_logits_ith(ctx, i))) die("missing logits");
+        #pragma omp parallel for
+        for (int i = 0; i < n; i++) {
+            uint8_t * r = c.rec.data() + i*c.rs;
+            memcpy(r, &toks[pos + i], 4);
+            top_k(lg[i], V, (int32_t *) (r + 4), (float *) (r + 4 + 4*K));
+        }
+        if (fwrite(c.rec.data(), c.rs, n, out) != (size_t) n) die("write failed (disk full?)");
+        pos += n;
+        if (pos == toks.size() && gen > 0) { gen--; toks.push_back(llama_sampler_sample(smpl, ctx, -1)); } // live mode: one token per batch
+    }
+    if (fclose(out)) die("write failed (disk full?)");
+
+    printf("%zu tokens, %zu B/token, layers=%d embd=%d vocab=%d ub=%d cb=%d | decode %.3f s, total %.3f s\n",
+           toks.size(), c.rs, c.L, c.E, V, ub, use_cb, t_dec/1e6, (ggml_time_us() - t0)/1e6);
+    if (use_cb) printf("identity l_out[N] = l_out[N-1] + attn + ffn: max relative error %.2e%s\n", c.err, c.err > 1e-4 ? "  <-- WRONG TENSORS?" : " (ok)");
+    if (c.n_inf) printf("WARNING: %ld residual values overflowed float16 (|x| > 65504)\n", c.n_inf);
+    return c.err > 1e-4;
+}
