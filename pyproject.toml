@@ -1,0 +1,14 @@
+[project]
+name = "inference-hooks"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.4.6",
+    "polars>=2.2.0",
+]
+
+[dependency-groups]
+notebook = [
+    "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
+]

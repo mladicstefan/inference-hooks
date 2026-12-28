@@ -1,7 +1,7 @@
 """Warns when a model keeps thinking although its answer has settled, or without getting to one.
 
-python3 settled.py URL -ask "question"          warns while the model writes, needs a server with two slots (-np 2)
-python3 settled.py URL answers.jsonl out.jsonl  replays saved answers and saves every trial answer
+uv run settled.py URL -ask "question"          warns while the model writes, needs a server with two slots (-np 2)
+uv run settled.py URL answers.jsonl out.jsonl  replays saved answers and saves every trial answer
 
 Every -every tokens it closes the thinking and lets the model write a trial answer on the side. The original text goes on
 without it. The answer has settled when the last -k trial answers are equal and the model was sure of each one. The model is

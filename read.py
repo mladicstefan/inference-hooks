@@ -1,4 +1,4 @@
-"""python3 read.py out.cap writes out.parquet, one row per token, and prints a sanity check."""
+"""uv run read.py out.cap writes out.parquet, one row per token, and prints a sanity check."""
 import sys
 from pathlib import Path
 

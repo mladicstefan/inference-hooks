@@ -1,4 +1,4 @@
-"""python3 inside.py loops.jsonl model.gguf TENSOR[,TENSOR...] [capture options]
+"""uv run inside.py loops.jsonl model.gguf TENSOR[,TENSOR...] [capture options]
 
 Replays every answer that loops.py marked as a loop and compares the copies of the repeated block.
 """

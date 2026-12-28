@@ -1,4 +1,4 @@
-"""python3 loops.py http://localhost:8080 out.jsonl measures how often the model behind a llama-server loops.
+"""uv run loops.py http://localhost:8080 out.jsonl measures how often the model behind a llama-server loops.
 
 The seven tasks follow LoopBench (Duan et al., arXiv:2601.05693), whose data is not published.
 Greedy decoding is the default because models loop most at low temperature (Pipis et al., arXiv:2512.12895).

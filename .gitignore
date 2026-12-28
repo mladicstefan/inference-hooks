@@ -1,4 +1,5 @@
 capture
+.venv/
 *.parquet
 *.cap
 llama.cpp
