@@ -204,7 +204,8 @@ static std::vector<int> parse_layers(const char * p, int L) {
     std::vector<int> res;
     while (*p) {
         res.push_back(strtol(p, (char **) &p, 10));
-        if (res.back() < 0 || res.back() >= L || res.size() > 8) die("bad layer list");
+        if (res.back() < 0 || res.back() >= L || res.size() > 8 ||
+            std::find(res.begin(), res.end() - 1, res.back()) != res.end() - 1) die("bad layer list");
         while (*p && (*p < '0' || *p > '9')) p++;
     }
     return res;
