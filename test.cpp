@@ -56,6 +56,15 @@ int main() {
     for (const char * s : { "", ",", "a,,b", "a,a" })
         expect(dies([&] { parse_names(s); }), std::string("names: bad list '") + s + "'");
 
+    std::vector<llama_token> toks;
+    for (int i = 0; i < 100; i++) toks.push_back(i);
+    toks.insert(toks.end(), toks.begin() + 20, toks.begin() + 20 + REPEAT);
+    expect(earlier_copy(toks, 10) == 20, "warning: the last tokens are a copy of earlier ones");
+    expect(earlier_copy(toks, 21) == -1, "warning: a copy of the prompt does not count");
+    toks.back()++;
+    expect(earlier_copy(toks, 10) == -1, "warning: one token differs");
+    expect(earlier_copy(std::vector<llama_token>(REPEAT + 1, 7), 0) == 0, "warning: one token over and over");
+
     std::vector<float> flat, wide;
     for (int i = 0; i < 5; i++) for (int j = 0; j < 4; j++) flat.push_back(10*i + j);
     for (int i = 0; i < 5; i++) for (int j = 0; j < 8; j++) wide.push_back(10*i + j);

@@ -16,6 +16,7 @@
 #include <vector>
 
 static constexpr int K = 20, MAGIC = 0x50414351;
+static constexpr int REPEAT = 40; // tokens that must match earlier ones before we warn
 
 #define INLINE [[gnu::always_inline]] static inline
 
@@ -154,6 +155,13 @@ static llama_sampler * make_sampler(float temp, int seed) {
     return smpl;
 }
 
+// where the last REPEAT tokens already appeared, or -1; first is where the answer starts
+static long earlier_copy(const std::vector<llama_token> & toks, size_t first) {
+    if (toks.size() <= first + REPEAT) return -1;
+    const auto it = std::search(toks.begin() + first, toks.end() - 1, toks.end() - REPEAT, toks.end());
+    return it == toks.end() - 1 ? -1 : it - toks.begin();
+}
+
 static void fill_batch(llama_batch_ext * batch, const std::vector<llama_token> & toks, size_t pos, int n) {
     llama_batch_ext_clear(batch);
     for (int i = 0; i < n; i++) {
@@ -229,6 +237,8 @@ int main(int argc, char ** argv) {
     llama_batch_ext * batch = llama_batch_ext_init(ctx);
     const int64_t t0 = ggml_time_us();
     int64_t t_dec = 0;
+    const size_t answer = toks.size();
+    bool repeating = false;
     for (size_t pos = 0; pos < toks.size();) {
         const int n = std::min<size_t>(a.nb, toks.size() - pos);
         c.n = n;
@@ -251,7 +261,14 @@ int main(int argc, char ** argv) {
         pos += n;
         if (pos == toks.size() && a.gen-- > 0) {
             const llama_token t = llama_sampler_sample(smpl, ctx, -1);
-            if (!llama_vocab_is_eog(vocab, t)) toks.push_back(t);
+            if (llama_vocab_is_eog(vocab, t)) break;
+            toks.push_back(t);
+            const long at = earlier_copy(toks, answer);
+            if (at >= 0 && !repeating) {
+                printf("WARNING: answer token %zu: the last %d tokens repeat those from token %ld\n", toks.size() - answer, REPEAT, at - (long) answer);
+                fflush(stdout);
+            }
+            repeating = at >= 0;
         }
     }
     if (fclose(out)) die("write failed (disk full?)");
