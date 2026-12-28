@@ -1,11 +1,5 @@
-// capture: replay token ids through a qwen35 GGUF and save per-token internals.
-//
-// capture model.gguf ids.txt out.cap 15,31,47,62 [-ub 512] [-b 512] [-ngl -1] [-n GEN] [-temp T] [-seed S] [--no-cb] [-v]
-//
-// ids.txt: any text whose integers are the token ids (a JSON array works).
-// out.cap: 64-byte header, then one fixed-size record per token, so numpy can memmap it (see read.py):
-//   i32 token | i32 top_id[20] | f32 top_logprob[20] | f32 norm[3][n_layer] (attn, ffn, resid) | f16 resid[n_res][n_embd]
-// Record i is the state after reading token i, so its top-20 predicts token i+1.
+// Replays token ids through a qwen35 GGUF and saves the internals of each token.
+// Record i is the state after token i, so its top 20 predict token i + 1.
 #include "ggml-backend.h"
 #include "ggml.h"
 #include "llama.h"
@@ -20,27 +14,25 @@
 #include <string>
 #include <vector>
 
-static constexpr int K = 20, MAGIC = 0x50414351; // "QCAP"
+static constexpr int K = 20, MAGIC = 0x50414351;
 
-// for the steps that run per tensor, row or token: splitting them must not add a call
 #define INLINE [[gnu::always_inline]] static inline
 
 [[noreturn, gnu::cold]] static void die(const std::string & s) { fprintf(stderr, "error: %s\n", s.c_str()); exit(1); }
 
-// the three tensors added to / forming the residual in src/models/qwen35.cpp
 enum Kind { ATTN, FFN, RESID, N_KIND, OTHER = -1 };
 
 struct Head { int32_t token, top_id[K]; float top_lp[K]; };
 
 // a record is Head | f32 norm[N_KIND][L] | f16 resid[res.size()][E]
 struct Cap {
-    int L, E;                      // number of layers, embedding size
-    std::vector<int> res;          // layers whose full residual is kept
-    size_t o_res, rs;              // offset of resid, record size
-    std::vector<uint8_t> rec, raw; // records of the current batch, raw tensor bytes
+    int L, E;             // number of layers, embedding size
+    std::vector<int> res; // layers whose full residual is kept
+    size_t o_res, rs;
+    std::vector<uint8_t> rec, raw;
     std::vector<float> f, prev, sum;
-    std::vector<int> fill;         // rows received this batch, per [kind][layer]
-    bool check = true;             // verify l_out[N] = l_out[N-1] + attn + ffn on the first batch
+    std::vector<int> fill;
+    bool check = true;
     double err = 0;
     long n_inf = 0;
 
@@ -53,6 +45,7 @@ struct Cap {
     ggml_fp16_t * resid(int i, int slot)       { return (ggml_fp16_t *) (rec.data() + i*rs + o_res) + slot*E; }
 };
 
+// the names come from llama.cpp's src/models/qwen35.cpp
 INLINE Kind kind_of(const char * name, int & il) {
     static const struct { const char * pre; Kind kind; } T[] = {
         { "attn_output-", ATTN }, { "linear_attn_out-", ATTN }, { "ffn_out-", FFN }, { "l_out-", RESID } };
@@ -61,17 +54,16 @@ INLINE Kind kind_of(const char * name, int & il) {
         if (strncmp(name, t.pre, n)) continue;
         char * end;
         il = strtol(name + n, &end, 10);
-        return end != name + n && !*end ? t.kind : OTHER; // rejects "l_out-3 (view)" and the like
+        return end != name + n && !*end ? t.kind : OTHER; // ggml also names views, "l_out-3 (view)"
     }
     return OTHER;
 }
 
-// t as f32 in host memory, valid until the next call
 INLINE const float * read_f32(Cap & c, const ggml_tensor * t) {
     c.raw.resize(ggml_nbytes(t));
     ggml_backend_tensor_get(t, c.raw.data(), 0, c.raw.size());
     if (t->type == GGML_TYPE_F32) return (const float *) c.raw.data();
-    c.f.resize(ggml_nelements(t)); // BF16/F16 activations; today llama.cpp forces F32 when cb_eval is set
+    c.f.resize(ggml_nelements(t));
     ggml_get_type_traits(t->type)->to_float(c.raw.data(), c.f.data(), c.f.size());
     return c.f.data();
 }
@@ -83,7 +75,6 @@ INLINE float l2_norm(const float * x, int n) {
     return std::sqrt(s);
 }
 
-// returns how many values are not finite in f16: |x| > 65504, or NaN
 INLINE long to_f16(const float * x, ggml_fp16_t * h, int n) {
     ggml_fp32_to_fp16_row(x, h, n);
     long n_inf = 0;
@@ -91,7 +82,6 @@ INLINE long to_f16(const float * x, ggml_fp16_t * h, int n) {
     return n_inf;
 }
 
-// writes n rows of x into the records first, first + 1, ...
 INLINE void store_rows(Cap & c, Kind k, int il, const float * x, int first, int n) {
     const auto slot = std::find(c.res.begin(), c.res.end(), il);
     const bool keep = k == RESID && slot != c.res.end();
@@ -105,7 +95,7 @@ INLINE void store_rows(Cap & c, Kind k, int il, const float * x, int first, int 
     c.n_inf += n_inf;
 }
 
-// l_out[il] = l_out[il-1] + attn + ffn; the tensors of a layer arrive in this order: ATTN, FFN, RESID
+// llama.cpp evaluates each layer in the order ATTN, FFN, RESID
 static void check_identity(Cap & c, Kind k, int il, const float * x, size_t N) {
     if (k == ATTN) c.sum.assign(x, x + N);
     if (k == FFN) for (size_t j = 0; j < N; j++) c.sum[j] += x[j];
@@ -127,7 +117,7 @@ static bool on_eval(ggml_tensor * t, bool ask, void * ud) {
     Cap & c = *(Cap *) ud;
     int il = -1;
     const Kind k = kind_of(t->name, il);
-    // linear layers also have an "attn_output-N": the raw delta-net output [128, 48, n_tokens] before gate and projection
+    // the ne[0] test skips a second "attn_output-N" in linear layers, taken before the projection
     if (ask) return k != OTHER && il < c.L && t->ne[0] == c.E;
 
     const int n = ggml_nelements(t) / c.E;
@@ -142,7 +132,6 @@ static bool on_eval(ggml_tensor * t, bool ask, void * ud) {
     return true;
 }
 
-// the K largest of x, sorted; ties keep the lower id
 INLINE void top_k(const float * x, int V, int32_t * id, float * top) {
     int n = 0;
     for (int v = 0; v < V; v++) {
@@ -153,7 +142,6 @@ INLINE void top_k(const float * x, int V, int32_t * id, float * top) {
     }
 }
 
-// top: logits from top_k -> log-probabilities over the whole vocabulary
 INLINE void log_softmax(const float * x, int V, float * top) {
     const float m = top[0];
     double s = 0;
@@ -181,7 +169,7 @@ static Args parse_args(int argc, char ** argv) {
         else if (o == "-n")      a.gen = atoi(val());
         else if (o == "-temp")   a.temp = atof(val());
         else if (o == "-seed")   a.seed = atoi(val());
-        else if (o == "--no-cb") a.use_cb = false; // timing baseline: norms and residuals stay 0
+        else if (o == "--no-cb") a.use_cb = false;
         else if (o == "-v")      a.verbose = true;
         else die("unknown option " + o);
     }
@@ -200,13 +188,12 @@ static std::vector<llama_token> read_tokens(const char * path) {
     return toks;
 }
 
-// integers separated by commas or spaces
 static std::vector<int> parse_layers(const char * p, int L) {
     std::vector<int> res;
     while (*p) {
         char * end;
         const long il = strtol(p, &end, 10);
-        const bool repeated = std::find(res.begin(), res.end(), il) != res.end(); // its second slot would stay zero
+        const bool repeated = std::find(res.begin(), res.end(), il) != res.end();
         if (end == p || il < 0 || il >= L || repeated || res.size() == 8) die("bad layer list");
         res.push_back(il);
         p = end + strspn(end, ", ");
@@ -235,11 +222,10 @@ static void fill_batch(llama_batch_ext * batch, const std::vector<llama_token> &
     for (int i = 0; i < n; i++) {
         const llama_pos p = pos + i;
         if (llama_batch_ext_add_token(batch, 0, toks[p]) != i || !llama_batch_ext_set_pos(batch, i, &p) ||
-            !llama_batch_ext_set_output_logits(batch, i, true)) die("cannot fill the batch"); // logits for ALL tokens: else the last layer is cropped
+            !llama_batch_ext_set_output_logits(batch, i, true)) die("cannot fill the batch"); // without logits for every token llama.cpp crops the last layer
     }
 }
 
-// every tensor must have delivered exactly n rows, otherwise the names or the cropping changed
 static void check_rows(const Cap & c, int n) {
     for (int i = 0; i < N_KIND*c.L; i++) if (c.fill[i] != n)
         die("kind " + std::to_string(i/c.L) + " layer " + std::to_string(i%c.L) + ": got " + std::to_string(c.fill[i]) + " rows, expected " + std::to_string(n));
@@ -270,7 +256,7 @@ int main(int argc, char ** argv) {
     const int V = llama_vocab_n_tokens(llama_model_get_vocab(model));
 
     Cap c;
-    c.L = llama_model_n_layer(model); // trunk only, without the MTP block
+    c.L = llama_model_n_layer(model);
     c.E = llama_model_n_embd(model);
     c.res = parse_layers(a.layers, c.L);
     c.set_layout();
@@ -278,7 +264,7 @@ int main(int argc, char ** argv) {
 
     auto cp = llama_context_default_params();
     cp.n_ctx = toks.size() + a.gen; cp.n_batch = a.nb; cp.n_ubatch = a.ub;
-    cp.n_threads = cp.n_threads_batch = omp_get_max_threads(); // same as our loops: two pools of different size fight (set OMP_NUM_THREADS)
+    cp.n_threads = cp.n_threads_batch = omp_get_max_threads(); // must equal the thread count of our own OpenMP loops
     if (a.use_cb) { cp.cb_eval = on_eval; cp.cb_eval_user_data = &c; }
     llama_context * ctx = llama_init_from_model(model, cp);
     if (!ctx) die("cannot create the context");
@@ -295,7 +281,7 @@ int main(int argc, char ** argv) {
         fill_batch(batch, toks, pos, n);
 
         const int64_t t1 = ggml_time_us();
-        if (int e = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) die("decode failed: " + std::to_string(e)); // on_eval stores norms and residuals
+        if (int e = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch)) die("decode failed: " + std::to_string(e));
         llama_synchronize(ctx);
         t_dec += ggml_time_us() - t1;
 
@@ -304,7 +290,7 @@ int main(int argc, char ** argv) {
         store_heads(c, ctx, toks.data() + pos, n, V);
         if (fwrite(c.rec.data(), c.rs, n, out) != (size_t) n) die("write failed (disk full?)");
         pos += n;
-        if (pos == toks.size() && a.gen > 0) { a.gen--; toks.push_back(llama_sampler_sample(smpl, ctx, -1)); } // live mode: one token per batch
+        if (pos == toks.size() && a.gen > 0) { a.gen--; toks.push_back(llama_sampler_sample(smpl, ctx, -1)); }
     }
     if (fclose(out)) die("write failed (disk full?)");
 

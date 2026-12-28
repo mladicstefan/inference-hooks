@@ -1,4 +1,4 @@
-// checks that need no model. build like build.sh, with test.cpp for capture.cpp
+// needs no model; build with the build.sh command, using test.cpp
 #define main capture_main
 #include "capture.cpp"
 #undef main
@@ -8,7 +8,7 @@
 static int failed = 0;
 static void expect(bool ok, const std::string & what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str()); failed += !ok; }
 
-static bool dies(const char * layers) { // die() exits, so parse in a child
+static bool dies(const char * layers) {
     fflush(stdout);
     if (!fork()) { fclose(stderr); parse_layers(layers, 24); _exit(0); }
     int st;
@@ -16,7 +16,7 @@ static bool dies(const char * layers) { // die() exits, so parse in a child
     return st != 0;
 }
 
-static double identity_error(float attn, float ffn, float resid) { // these values are layer 1; layers 0, 2 and 3 are good
+static double identity_error(float attn, float ffn, float resid) {
     const float rows[4][3] = { { 0, 0, 1 }, { attn, ffn, resid }, { 0, 0, 6 }, { 0, 0, 6 } };
     Cap c;
     for (int il = 0; il < 4; il++) for (Kind k : { ATTN, FFN, RESID }) check_identity(c, k, il, &rows[il][k], 1);

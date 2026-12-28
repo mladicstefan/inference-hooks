@@ -1,17 +1,17 @@
-"""Read a .cap file written by capture.cpp. python3 read.py out.cap prints a sanity check."""
+"""Reads a .cap file. python3 read.py out.cap prints a sanity check."""
 import sys
 
 import numpy as np
 
 
 def load(path):
-    """-> (records, residual layer ids). records is a memmap; a truncated file raises ValueError."""
+    """Returns the records as a memmap, and the layer id of each resid slot."""
     h = np.fromfile(path, "<i4", 16)
     assert h[0] == 0x50414351 and h[1] == 1, "not a capture file"
     _, _, E, L, K, R, size, _ = map(int, h[:8])
     dt = np.dtype([("token", "<i4"), ("top_id", "<i4", (K,)), ("top_lp", "<f4", (K,)),
-                   ("norm", "<f4", (3, L)),      # [attn, ffn, resid][layer]
-                   ("resid", "<f2", (R, E))])    # [slot][n_embd], slot -> layer id below
+                   ("norm", "<f4", (3, L)),  # attn, ffn, resid
+                   ("resid", "<f2", (R, E))])
     assert dt.itemsize == size
     return np.memmap(path, dt, "r", 64), h[8:8 + R].tolist()
 
