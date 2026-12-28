@@ -22,7 +22,10 @@
 
 static constexpr int K = 20, MAGIC = 0x50414351; // "QCAP"
 
-[[noreturn]] static void die(const std::string & s) { fprintf(stderr, "error: %s\n", s.c_str()); exit(1); }
+// for the steps that run per tensor, row or token: splitting them must not add a call
+#define INLINE [[gnu::always_inline]] static inline
+
+[[noreturn, gnu::cold]] static void die(const std::string & s) { fprintf(stderr, "error: %s\n", s.c_str()); exit(1); }
 
 // the three tensors added to / forming the residual in src/models/qwen35.cpp
 enum Kind { ATTN, FFN, RESID, N_KIND, OTHER = -1 };
@@ -50,7 +53,7 @@ struct Cap {
     ggml_fp16_t * resid(int i, int slot)       { return (ggml_fp16_t *) (rec.data() + i*rs + o_res) + slot*E; }
 };
 
-static Kind kind_of(const char * name, int & il) {
+INLINE Kind kind_of(const char * name, int & il) {
     static const struct { const char * pre; Kind kind; } T[] = {
         { "attn_output-", ATTN }, { "linear_attn_out-", ATTN }, { "ffn_out-", FFN }, { "l_out-", RESID } };
     for (const auto & t : T) {
@@ -64,7 +67,7 @@ static Kind kind_of(const char * name, int & il) {
 }
 
 // t as f32 in host memory, valid until the next call
-static const float * read_f32(Cap & c, const ggml_tensor * t) {
+INLINE const float * read_f32(Cap & c, const ggml_tensor * t) {
     c.raw.resize(ggml_nbytes(t));
     ggml_backend_tensor_get(t, c.raw.data(), 0, c.raw.size());
     if (t->type == GGML_TYPE_F32) return (const float *) c.raw.data();
@@ -73,7 +76,7 @@ static const float * read_f32(Cap & c, const ggml_tensor * t) {
     return c.f.data();
 }
 
-static float l2_norm(const float * x, int n) {
+INLINE float l2_norm(const float * x, int n) {
     double s = 0;
     #pragma omp simd reduction(+ : s)
     for (int j = 0; j < n; j++) s += (double) x[j]*x[j];
@@ -81,7 +84,7 @@ static float l2_norm(const float * x, int n) {
 }
 
 // returns how many values are not finite in f16: |x| > 65504, or NaN
-static long to_f16(const float * x, ggml_fp16_t * h, int n) {
+INLINE long to_f16(const float * x, ggml_fp16_t * h, int n) {
     ggml_fp32_to_fp16_row(x, h, n);
     long n_inf = 0;
     for (int j = 0; j < n; j++) n_inf += (h[j] & 0x7c00) == 0x7c00;
@@ -89,7 +92,7 @@ static long to_f16(const float * x, ggml_fp16_t * h, int n) {
 }
 
 // writes n rows of x into the records first, first + 1, ...
-static void store_rows(Cap & c, Kind k, int il, const float * x, int first, int n) {
+INLINE void store_rows(Cap & c, Kind k, int il, const float * x, int first, int n) {
     const auto slot = std::find(c.res.begin(), c.res.end(), il);
     const bool keep = k == RESID && slot != c.res.end();
     long n_inf = 0;
@@ -139,7 +142,7 @@ static bool on_eval(ggml_tensor * t, bool ask, void * ud) {
 }
 
 // the K largest of x, sorted; ties keep the lower id
-static void top_k(const float * x, int V, int32_t * id, float * top) {
+INLINE void top_k(const float * x, int V, int32_t * id, float * top) {
     int n = 0;
     for (int v = 0; v < V; v++) {
         if (n == K && x[v] <= top[K - 1]) continue;
@@ -150,7 +153,7 @@ static void top_k(const float * x, int V, int32_t * id, float * top) {
 }
 
 // top: logits from top_k -> log-probabilities over the whole vocabulary
-static void log_softmax(const float * x, int V, float * top) {
+INLINE void log_softmax(const float * x, int V, float * top) {
     const float m = top[0];
     double s = 0;
     for (int v = 0; v < V; v++) s += std::exp(x[v] - m);
