@@ -63,6 +63,62 @@ static Kind kind_of(const char * name, int & il) {
     return OTHER;
 }
 
+// t as f32 in host memory, valid until the next call
+static const float * read_f32(Cap & c, const ggml_tensor * t) {
+    c.raw.resize(ggml_nbytes(t));
+    ggml_backend_tensor_get(t, c.raw.data(), 0, c.raw.size());
+    if (t->type == GGML_TYPE_F32) return (const float *) c.raw.data();
+    c.f.resize(ggml_nelements(t)); // BF16/F16 activations; today llama.cpp forces F32 when cb_eval is set
+    ggml_get_type_traits(t->type)->to_float(c.raw.data(), c.f.data(), c.f.size());
+    return c.f.data();
+}
+
+static float l2_norm(const float * x, int n) {
+    double s = 0;
+    #pragma omp simd reduction(+ : s)
+    for (int j = 0; j < n; j++) s += (double) x[j]*x[j];
+    return std::sqrt(s);
+}
+
+// returns how many values are not finite in f16: |x| > 65504, or NaN
+static long to_f16(const float * x, ggml_fp16_t * h, int n) {
+    ggml_fp32_to_fp16_row(x, h, n);
+    long n_inf = 0;
+    for (int j = 0; j < n; j++) n_inf += (h[j] & 0x7c00) == 0x7c00;
+    return n_inf;
+}
+
+// writes n rows of x into the records first, first + 1, ...
+static void store_rows(Cap & c, Kind k, int il, const float * x, int first, int n) {
+    const auto slot = std::find(c.res.begin(), c.res.end(), il);
+    const bool keep = k == RESID && slot != c.res.end();
+    long n_inf = 0;
+    #pragma omp parallel for reduction(+ : n_inf)
+    for (int i = 0; i < n; i++) {
+        const float * row = x + (size_t) i*c.E;
+        c.norm(first + i, k, il) = l2_norm(row, c.E);
+        if (keep) n_inf += to_f16(row, c.resid(first + i, slot - c.res.begin()), c.E);
+    }
+    c.n_inf += n_inf;
+}
+
+// l_out[il] = l_out[il-1] + attn + ffn; the tensors of a layer arrive in this order: ATTN, FFN, RESID
+static void check_identity(Cap & c, Kind k, int il, const float * x, size_t N) {
+    if (k == ATTN) c.sum.assign(x, x + N);
+    if (k == FFN) for (size_t j = 0; j < N; j++) c.sum[j] += x[j];
+    if (k != RESID) return;
+    if (il > 0) {
+        double d = 0, r = 0;
+        for (size_t j = 0; j < N; j++) {
+            const double e = x[j] - (double) c.prev[j] - c.sum[j];
+            d += e*e;
+            r += (double) x[j]*x[j];
+        }
+        c.err = std::max(c.err, std::sqrt(d/r));
+    }
+    c.prev.assign(x, x + N);
+}
+
 static bool on_eval(ggml_tensor * t, bool ask, void * ud) {
     Cap & c = *(Cap *) ud;
     int il = -1;
@@ -75,60 +131,30 @@ static bool on_eval(ggml_tensor * t, bool ask, void * ud) {
     if (!ggml_is_contiguous(t))                    die(std::string("unexpected layout of ") + t->name);
     if ((size_t) (fill + n)*c.rs > c.rec.size())   die(std::string("too many rows of ")     + t->name);
 
-    c.raw.resize(ggml_nbytes(t));
-    ggml_backend_tensor_get(t, c.raw.data(), 0, c.raw.size());
-    const float * x = (const float *) c.raw.data();
-    if (t->type != GGML_TYPE_F32) { // BF16/F16 activations; today llama.cpp forces F32 when cb_eval is set
-        c.f.resize(ggml_nelements(t));
-        ggml_get_type_traits(t->type)->to_float(c.raw.data(), c.f.data(), c.f.size());
-        x = c.f.data();
-    }
-
-    const auto slot = std::find(c.res.begin(), c.res.end(), il);
-    const bool keep = k == RESID && slot != c.res.end();
-    long n_inf = 0;
-    #pragma omp parallel for reduction(+ : n_inf)
-    for (int i = 0; i < n; i++) {
-        const float * r = x + (size_t) i*c.E;
-        double s = 0;
-        #pragma omp simd reduction(+ : s)
-        for (int j = 0; j < c.E; j++) s += (double) r[j]*r[j];
-        c.norm(fill + i, k, il) = std::sqrt(s);
-        if (keep) {
-            ggml_fp16_t * h = c.resid(fill + i, slot - c.res.begin());
-            ggml_fp32_to_fp16_row(r, h, c.E);
-            for (int j = 0; j < c.E; j++) n_inf += (h[j] & 0x7c00) == 0x7c00; // |x| > 65504, or NaN
-        }
-    }
-    c.n_inf += n_inf;
-
-    if (c.check) {
-        const size_t N = (size_t) n*c.E;
-        if (k == ATTN) c.sum.assign(x, x + N);
-        if (k == FFN) for (size_t j = 0; j < N; j++) c.sum[j] += x[j];
-        if (k == RESID) {
-            double d = 0, r = 0;
-            if (il > 0) for (size_t j = 0; j < N; j++) { const double e = x[j] - (double) c.prev[j] - c.sum[j]; d += e*e; r += (double) x[j]*x[j]; }
-            if (il > 0) c.err = std::max(c.err, std::sqrt(d/r));
-            c.prev.assign(x, x + N);
-        }
-    }
+    const float * x = read_f32(c, t);
+    store_rows(c, k, il, x, fill, n);
+    if (c.check) check_identity(c, k, il, x, (size_t) n*c.E);
     fill += n;
     return true;
 }
 
-static void top_k(const float * lg, int V, int32_t * id, float * lp) {
+// the K largest of x, sorted; ties keep the lower id
+static void top_k(const float * x, int V, int32_t * id, float * top) {
     int n = 0;
-    for (int v = 0; v < V; v++) { // insertion into a sorted top-K; ties keep the lower id
-        if (n == K && lg[v] <= lp[K - 1]) continue;
+    for (int v = 0; v < V; v++) {
+        if (n == K && x[v] <= top[K - 1]) continue;
         int j = n < K ? n++ : K - 1;
-        for (; j > 0 && lp[j - 1] < lg[v]; j--) { lp[j] = lp[j - 1]; id[j] = id[j - 1]; }
-        lp[j] = lg[v]; id[j] = v;
+        for (; j > 0 && top[j - 1] < x[v]; j--) { top[j] = top[j - 1]; id[j] = id[j - 1]; }
+        top[j] = x[v]; id[j] = v;
     }
-    const float m = lp[0];
+}
+
+// top: logits from top_k -> log-probabilities over the whole vocabulary
+static void log_softmax(const float * x, int V, float * top) {
+    const float m = top[0];
     double s = 0;
-    for (int v = 0; v < V; v++) s += std::exp(lg[v] - m);
-    for (int j = 0; j < K; j++) lp[j] -= m + std::log(s); // log-softmax over the whole vocabulary
+    for (int v = 0; v < V; v++) s += std::exp(x[v] - m);
+    for (int j = 0; j < K; j++) top[j] -= m + std::log(s);
 }
 
 int main(int argc, char ** argv) {
@@ -226,6 +252,7 @@ int main(int argc, char ** argv) {
             Head & h = c.head(i);
             h.token = toks[pos + i];
             top_k(lg[i], V, h.top_id, h.top_lp);
+            log_softmax(lg[i], V, h.top_lp);
         }
         if (fwrite(c.rec.data(), c.rs, n, out) != (size_t) n) die("write failed (disk full?)");
         pos += n;
