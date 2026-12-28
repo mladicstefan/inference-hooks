@@ -48,11 +48,11 @@ X = df["l_out-23"].to_numpy()[start + 1:end]  # tokens x embedding
 ## Make a model loop
 
 ```sh
-llama-server -m model.gguf -np 4 -c 40000 &
+llama-server -m model.gguf -np 4 -c 136000 &
 python3 loops.py http://localhost:8080 loops.jsonl
 ```
 
-`loops.py` sends 70 long, repetitive tasks and counts the answers that loop, that run out of tokens, and that finish. The tasks follow LoopBench [8], whose data is not published. A loop is a block of text that repeats at least 4 times back to back and covers at least 500 characters. Decoding is greedy unless you set `-temp`, because models loop most at low temperature [9]. Each line of the output has the token ids for `capture` and the position of the token where the loop starts.
+`loops.py` sends 70 long, repetitive tasks and counts the answers that loop, that run out of tokens, and that finish. The tasks follow LoopBench [8], whose data is not published. A loop is a block of text that repeats at least 4 times back to back and covers at least 500 characters. Decoding is greedy unless you set `-temp`, because models loop most at low temperature [9]. Each answer gets up to 32,768 tokens, so each server slot needs about 34,000 tokens of context. Each line of the output has the token ids for `capture` and the position of the token where the loop starts.
 
 ## Find features
 

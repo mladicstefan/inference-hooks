@@ -2,6 +2,7 @@
 
 The seven tasks follow LoopBench (Duan et al., arXiv:2601.05693), whose data is not published.
 Greedy decoding is the default because models loop most at low temperature (Pipis et al., arXiv:2512.12895).
+That paper gives each answer 30K tokens. A small limit cuts answers off before they loop.
 """
 import argparse
 import json
@@ -78,7 +79,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("-n", type=int, default=10, help="prompts per task")
     ap.add_argument("-temp", type=float, default=0)
-    ap.add_argument("-max", type=int, default=8192, help="tokens per answer")
+    ap.add_argument("-max", type=int, default=32768, help="tokens per answer")
     ap.add_argument("-parallel", type=int, default=4, help="the server's slot count")
     a = ap.parse_args()
 
