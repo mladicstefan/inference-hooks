@@ -1,8 +1,11 @@
 # inference-hooks
 
-![Hook points in one layer, the row saved for each token, and the reasoning rows used for features](docs/hooks.gif)
+![Rule 1: warning after 3 equal trial answers, each with confidence of at least 0.9. Rule 2: warning after 12,288 tokens without such a confidence. Then the trial answers and first warnings of all 64 answers](docs/settled.gif)
 
-The values in the picture are illustrative.
+`settled.py -every 1024 -k 3 -sure 0.9 -stuck 12288`, Swift Qwen4 35B-A3B (IQ2_S), 16 AIME problems with 4 answers each, at most 32,768 tokens.
+
+- Trial answer: what the model answers if its thinking is closed at that token. The thinking itself goes on without it.
+- Confidence: exp(mean logprob) of the trial answer's tokens, from 0 to 1. It is how sure the model is, not the chance that the answer is right.
 
 `capture` runs token ids through a GGUF in llama.cpp and saves the tensors you name, one row per token, including the reasoning tokens. The output is the input for feature finding. The hook is llama.cpp's eval callback, so llama.cpp needs no patch and `capture` knows nothing about the model.
 
@@ -57,7 +60,7 @@ This sends one prompt for each of 7 long, repetitive tasks, which is enough to m
 
 ## Warn while the model writes
 
-Both warnings only print. They do not stop the model, because some answers still end right after a warning.
+The warnings only print. They do not stop the model, because some answers still end right after a warning.
 
 **The answer has settled.** Training methods such as Adaptive Entropy-Sparing [10] make a model overthink less. `settled.py` looks for the overthinking that is left, without training. Every 512 tokens it closes the thinking on the side and lets the model write a trial answer. It warns after 3 equal trial answers in a row, each with a confidence of at least 0.9. The trial answers and their confidence follow DEER [11], and waiting for equal answers follows Liu and Wang [12].
 
@@ -81,7 +84,7 @@ still thinking after 1408 tokens
 
 `python3 settled.py URL answers.jsonl out.jsonl` does the same for saved answers. Each line needs `tokens`, `prompt_tokens`, and for the summary table the correct answer as `gold`.
 
-A warning is a hint, not a stopping rule. This is what stopping would have done to 64 answers of Swift Qwen4 35B-A3B (IQ2_S) to 16 hard AIME problems, with at most 32,768 tokens each. The settings come from the 8 problems of 2025:
+A warning is a hint, not a stopping rule. This is what stopping at a settled answer would have done to 64 answers of Swift Qwen4 35B-A3B (IQ2_S) to 16 hard AIME problems, with at most 32,768 tokens each. The settings come from the 8 problems of 2025:
 
 | | Right, 2025 | Right, 2026 | Tokens |
 |---|---|---|---|
@@ -90,6 +93,16 @@ A warning is a hint, not a stopping rule. This is what stopping would have done 
 | Trial answer at 20,480 tokens for every answer | 18 | 22 | 867,864 |
 
 A fixed limit does at least as well as the warning, partly because it forces an answer where the model was cut off. Confidence matters more than repetition: 55% of the trial answers above 0.97 were right, and none of the 419 below 0.5.
+
+**There is no answer.** `settled.py` also warns when no trial answer reached a confidence of 0.9 in the last 12,288 tokens (`-stuck`). This catches models that go in circles or keep starting over. On the same 64 answers, with `-stuck` chosen on the problems of 2025:
+
+| Warning | Caught, of 23 unfinished answers | Too early, of 36 right answers |
+|---|---|---|
+| Settled | 13 | 4 |
+| Settled or no answer | 22 | 8 |
+| Fixed limit of 12,288 tokens | 23 | 6 |
+
+Too early means before the trial answers stay right. The fixed limit catches all 23 because every unfinished answer ran to 32,768 tokens. It does not say whether the model has an answer.
 
 **The text repeats.** Entropy-Sparing targets uncertain tokens and leaves out repetitive loops, whose entropy is low [10]. `capture` warns about those when it generates (`-n`), as soon as the last 40 tokens already appeared earlier in the answer.
 

@@ -1,11 +1,12 @@
-"""Warns when a model keeps thinking although its answer has settled.
+"""Warns when a model keeps thinking although its answer has settled, or without getting to one.
 
 python3 settled.py URL -ask "question"          warns while the model writes, needs a server with two slots (-np 2)
 python3 settled.py URL answers.jsonl out.jsonl  replays saved answers and saves every trial answer
 
 Every -every tokens it closes the thinking and lets the model write a trial answer on the side. The original text goes on
-without it. The answer has settled when the last -k trial answers are equal and the model was sure of each one. Trial answers
-and their confidence follow DEER (Yang et al., arXiv:2504.15895), equal answers follow Liu and Wang (arXiv:2506.02536).
+without it. The answer has settled when the last -k trial answers are equal and the model was sure of each one. The model is
+stuck when it was not sure of any trial answer for -stuck tokens. Trial answers and their confidence follow DEER (Yang et al.,
+arXiv:2504.15895), equal answers follow Liu and Wang (arXiv:2506.02536).
 """
 import argparse
 import json
@@ -26,8 +27,19 @@ def settled(trials, k, sure):
     return None
 
 
+def stuck(trials, sure, tokens):
+    """The first trial after this many tokens without a sure answer, or None."""
+    last = 0
+    for t in trials:
+        if t["answer"] and t["confidence"] >= sure:
+            last = t["token"]
+        elif t["token"] - last >= tokens:
+            return t
+    return None
+
+
 def summary(rows, sure):
-    """What a warning would have been worth, for rows that carry the correct answer in "gold"."""
+    """What a warning for a settled answer would have been worth, for rows that carry the correct answer in "gold"."""
     total = sum(r["thinking"] for r in rows)
     print(f"{'k':>2}{'warned':>8}{'trial right':>13}{'tokens after the warning':>26}")
     for k in range(2, 7):
@@ -44,6 +56,7 @@ def main():
     ap.add_argument("-every", type=int, default=512, help="tokens between trial answers")
     ap.add_argument("-k", type=int, default=3, help="equal trial answers in a row")
     ap.add_argument("-sure", type=float, default=0.9, help="lowest confidence that counts")
+    ap.add_argument("-stuck", type=int, default=12288, help="tokens without a sure answer")
     ap.add_argument("-max", type=int, default=32768, help="tokens to think with -ask")
     ap.add_argument("-parallel", type=int, default=4, help="the server's slot count")
     ap.add_argument("-end", default="</think>", help="how the model closes its thinking")
@@ -72,6 +85,11 @@ def main():
         return {"token": len(ids) - start, "answer": r["content"].strip(), "confidence": exp(sum(lp) / max(1, len(lp))),
                 "read": r["timings"]["prompt_n"]}
 
+    def warning(trials):
+        found = [(t["token"], why) for t, why in ((settled(trials, a.k, a.sure), f"the same answer {a.k} times in a row"),
+                                                  (stuck(trials, a.sure, a.stuck), f"no sure answer in the last {a.stuck} tokens")) if t]
+        return min(found, default=None)
+
     if a.ask:
         ids = post("/tokenize", content=post("/apply-template", messages=[{"role": "user", "content": a.ask}])["prompt"], add_special=True)["tokens"]
         start, trials, warned, stop = len(ids), [], False, None
@@ -84,9 +102,9 @@ def main():
             trials.append(trial(ids, 1, start))
             t = trials[-1]
             print(f"token {t['token']:6}: would answer {t['answer']} (confidence {t['confidence']:.2f})", flush=True)
-            if not warned and settled(trials, a.k, a.sure):
+            if not warned and (w := warning(trials)):
                 warned = True
-                print(f"WARNING: the same answer {a.k} times in a row, the model may be overthinking", flush=True)
+                print(f"WARNING: {w[1]}, the model may be overthinking", flush=True)
         print(f"still thinking after {len(ids) - start} tokens" if stop is None else f"thinking ended after {stop} tokens")
         return
 
@@ -109,8 +127,8 @@ def main():
     with open(a.files[1], "w") as f, ThreadPoolExecutor(a.parallel) as pool:
         for row in pool.map(replay, rows):
             print(json.dumps(row), file=f, flush=True)
-            t = settled(row["trials"], a.k, a.sure)
-            print(f"{row['thinking']:6} tokens of thinking, " + (f"settled on {t['answer']} at token {t['token']}" if t else "never settled"), flush=True)
+            w = warning(row["trials"])
+            print(f"{row['thinking']:6} tokens of thinking, " + (f"warning at token {w[0]}: {w[1]}" if w else "no warning"), flush=True)
     if all("gold" in r for r in rows):
         summary(rows, a.sure)
 
