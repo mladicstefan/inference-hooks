@@ -45,6 +45,15 @@ X = df["l_out-23"].to_numpy()[start + 1:end]  # tokens x embedding
 
 `ids.txt` can hold a finished trace, or a prompt that the model continues with `-n 2000 -temp 0.7`, up to the end of its answer. Do not mix the two in one dataset. On Qwen3.5-0.8B, generated rows differ from a replay of the same tokens by about 5% in the last residual, because llama.cpp computes a one-token batch with different kernels.
 
+## Make a model loop
+
+```sh
+llama-server -m model.gguf -np 4 -c 40000 &
+python3 loops.py http://localhost:8080 loops.jsonl
+```
+
+`loops.py` sends 70 long, repetitive tasks and counts the answers that loop, that run out of tokens, and that finish. The tasks follow LoopBench [8], whose data is not published. A loop is a block of text that repeats at least 4 times back to back and covers at least 500 characters. Decoding is greedy unless you set `-temp`, because models loop most at low temperature [9]. Each line of the output has the token ids for `capture` and the position of the token where the loop starts.
+
 ## Find features
 
 1. Label the tokens or sentences where a behavior happens, such as a self-correction. To find the sentences that change the final answer, sample new endings with and without each sentence and compare the answers [1]. Do not use entropy as the label. On Qwen3-8B, 47.9% of the tokens after which the success rate drops sharply were near-certain greedy picks [2].
@@ -61,3 +70,5 @@ X = df["l_out-23"].to_numpy()[start + 1:end]  # tokens x embedding
 5. Bulut, It's the Problem, Not the Path: Budget and Difficulty Confounds in LLM Reasoning Trajectories. [arXiv:2609.03436](https://arxiv.org/abs/2609.03436)
 6. Subhnil et al., Effectiveness of Hidden-State Probes for Localizing Reasoning Failures. [arXiv:2610.22046](https://arxiv.org/abs/2610.22046)
 7. Yuan et al., Hidden Error Awareness in Chain-of-Thought Reasoning: The Signal Is Diagnostic, Not Causal. [arXiv:2605.09502](https://arxiv.org/abs/2605.09502)
+8. Duan et al., Circular Reasoning: Understanding Self-Reinforcing Loops in Large Reasoning Models. [arXiv:2601.05693](https://arxiv.org/abs/2601.05693)
+9. Pipis et al., Wait, Wait, Wait... Why Do Reasoning Models Loop? [arXiv:2512.12895](https://arxiv.org/abs/2512.12895)

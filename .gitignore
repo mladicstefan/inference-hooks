@@ -2,3 +2,5 @@ capture
 *.parquet
 *.cap
 llama.cpp
+*.jsonl
+__pycache__/
