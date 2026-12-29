@@ -42,16 +42,16 @@ The notebook reads `runs/NAME/answers.parquet`, which `read.py` makes from the o
 
 ## What the demo runs show
 
-Two low-bit versions of Swift Qwen4 35B-A3B answered 16 hard AIME problems 4 times each, at reasoning effort `xhigh` and with at most 65,536 tokens. We chose IQ2_S (13.4 GB) and IQ3_XXS (15.5 GB), because the full weights (113.6 GB) do not fit on a normal graphics card.
+Two low-bit versions of Swift Qwen4 35B-A3B answered 16 hard AIME problems 4 times each, at reasoning effort `xhigh` and with at most 131,072 tokens. We chose IQ2_S (13.4 GB) and IQ3_XXS (15.5 GB), because the full weights (113.6 GB) do not fit on a normal graphics card.
 
 | | IQ2_S | IQ3_XXS |
 |---|---|---|
-| Right | 49 | 53 |
-| Wrong | 5 | 3 |
-| Unfinished at the limit | 10 | 8 |
-| Mean thinking tokens | 26,563 | 23,956 |
+| Right | 53 | 55 |
+| Wrong | 6 | 4 |
+| Unfinished at the limit | 5 | 5 |
+| Mean thinking tokens | 34,890 | 30,322 |
 
-IQ3_XXS is ahead everywhere, but not clearly. The 95% interval of its 4 extra right answers is -2 to +10.
+This shows no clear difference. The 95% interval of the 2 extra right answers of IQ3_XXS is -4 to +8.
 
 Every 1,024 tokens, `settled.py` asked for a trial answer on the side [4]. It warns after 3 equal trial answers in a row with a confidence of at least 0.9 [5], or after 12,288 tokens without a confident one.
 
@@ -59,9 +59,9 @@ Every 1,024 tokens, `settled.py` asked for a trial answer on the side [4]. It wa
 
 IQ2_S is on the left, IQ3_XXS on the right. Each row is one answer. Dark means that the model was sure of its trial answer. The dot is the first warning.
 
-- **Both versions overthink.** In the right answers, 26% (IQ2_S) and 29% (IQ3_XXS) of the thinking came after the trial answer was already right and stayed right.
-- **The warning does not separate that from hard work.** Among answers longer than 12,288 tokens, it fires on all 18 unfinished ones, and also on 46 of the 47 that end right.
-- **Sure does not mean right.** Of the trial answers with a confidence of at least 0.9, 47% (IQ2_S) and 79% (IQ3_XXS) were right. Two problems cause most of this gap, so it needs a test on new problems.
+- **Both versions overthink.** In the right answers, 23% (IQ2_S) and 34% (IQ3_XXS) of the thinking came after the trial answer was already right and stayed right.
+- **The warning does not separate that from hard work.** Among answers longer than 12,288 tokens, it fires on all 10 unfinished ones, and also on 52 of the 53 that end right.
+- **Sure does not mean right.** Of the trial answers with a confidence of at least 0.9, 43% (IQ2_S) and 81% (IQ3_XXS) were right. Three problems cause 314 of the 401 wrong ones of IQ2_S, so this gap needs a test on new problems.
 
 ![Trial answers in the long answers, coloured by right, same wrong answer and new wrong answer](docs/types.png)
 
@@ -71,20 +71,20 @@ Every stopping rule we tried loses right answers, and the warning is not clearly
 
 | Stop at | IQ2_S right | Thinking saved | IQ3_XXS right | Thinking saved |
 |---|---|---|---|---|
-| nothing, as run | 49 | | 53 | |
-| a settled answer | 42 | 33% | 50 | 27% |
-| a settled answer after 12,288 tokens | 46 | 26% | 52 | 22% |
-| 32,768 tokens | 45 | 31% | 49 | 29% |
-| 20,480 tokens | 39 | 49% | 44 | 49% |
-| 12,288 tokens | 29 | 65% | 33 | 65% |
+| nothing, as run | 53 | | 55 | |
+| a settled answer | 43 | 46% | 51 | 29% |
+| a settled answer after 12,288 tokens | 47 | 40% | 53 | 24% |
+| 32,768 tokens | 45 | 47% | 49 | 44% |
+| 20,480 tokens | 39 | 61% | 44 | 60% |
+| 12,288 tokens | 29 | 73% | 33 | 72% |
 
 **Penalising words such as "wait" after the warning did not help [1].** We continued the 44 IQ2_S answers that got a warning within 32,768 tokens from that point to the same limit, once with the penalty and once without. The penalty made the words 61% rarer. 22 answers ended right with it and 23 without it, and the mean thinking was 24,066 and 23,980 tokens. A test of this size only shows large effects.
 
 ## Limitations
 
-- **Our token limit is low.** UkisAI allows 250,000 tokens for each AIME 2026 answer [6], and the results above stop at 65,536. The limit matters. IQ2_S got 39 answers right with 32,768 tokens, 49 with 65,536 and 53 with 131,072, where 5 were still unfinished. So an unfinished answer does not prove overthinking.
+- **Our token limit is low.** UkisAI allows 250,000 tokens for each AIME 2026 answer [6], and we allowed 131,072. The limit matters. With 32,768, 65,536 and 131,072 tokens, IQ2_S got 39, 49 and 53 answers right, and IQ3_XXS got 40, 53 and 55. So an unfinished answer does not prove overthinking.
 - **We tested low-bit weights only.** In one study, overthinking caused 52% of the errors at 3 bits and 26% at full precision [1], so the full weights may behave differently. We focus on low-bit versions because they are what people download. In the 30 days before 28 December 2026, UkisAI's [2 to 4-bit files](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF) had 766,018 downloads and the [full weights](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B) had 11,736.
-- **The sample is small.** With 16 problems, the 95% interval of the right answers is 37 to 59 for IQ2_S and 43 to 61 for IQ3_XXS.
+- **The sample is small.** With 16 problems, the 95% interval of the right answers is 44 to 60 for IQ2_S and 45 to 62 for IQ3_XXS.
 - **The rules have seen half of the problems.** We chose the 12,288 tokens on an earlier run of the 8 problems from 2025.
 - **The score cannot be compared with UkisAI's.** We used only problems 12 to 15 of each exam, which are among the hardest.
 - **Only short answers work.** The rules compare trial answers as text, which suits a number but not code or an essay.
