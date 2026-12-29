@@ -239,6 +239,7 @@ def cut(trials, limit):
 RULES = {
     f"settled, {K} in a row": lambda t: settled(t, K, SURE),
     "the same, after 12,288": lambda t: settled([x for x in t if x["token"] > 12288], K, SURE),
+    "fixed limit of 32,768": lambda t: cut(t, 32768),
     "fixed limit of 20,480": lambda t: cut(t, 20480),
     "fixed limit of 12,288": lambda t: cut(t, 12288),
 }

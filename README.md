@@ -42,7 +42,7 @@ The notebook reads `runs/NAME/answers.parquet`, which `read.py` makes from the o
 
 ## What the demo run shows
 
-Swift Qwen4 35B-A3B answered 16 hard AIME problems 4 times each, at reasoning effort `xhigh` and with at most 32,768 tokens. We ran the 2-bit version (IQ2_S, 13.4 GB), because the full weights (113.6 GB) do not fit on a normal graphics card. 39 answers ended right, 3 ended wrong and 22 were unfinished at that limit.
+Swift Qwen4 35B-A3B answered 16 hard AIME problems 4 times each, at reasoning effort `xhigh` and with at most 65,536 tokens. We ran the 2-bit version (IQ2_S, 13.4 GB), because the full weights (113.6 GB) do not fit on a normal graphics card. 49 answers ended right, 5 ended wrong and 10 were unfinished at that limit.
 
 Every 1,024 tokens, `settled.py` asked for a trial answer on the side [4]. It warns after 3 equal trial answers in a row with a confidence of at least 0.9 [5], or after 12,288 tokens without a confident one.
 
@@ -50,31 +50,30 @@ Every 1,024 tokens, `settled.py` asked for a trial answer on the side [4]. It wa
 
 Each row is one answer. Dark means that the model was sure of its trial answer. The dot is the first warning.
 
-- **The warning does not separate overthinking from hard work.** Among answers longer than 12,288 tokens, it fires on all 22 unfinished ones, and also on 13 of the 14 that end right.
-- **A settled answer does not tell you when the model will stop.** Answers that ended right went on for 17 to 20,533 tokens after it.
-- **Sure does not mean right.** Of the trial answers with a confidence of at least 0.9, 48% were right.
+- **The model does overthink.** In the 49 right answers, 26% of the thinking came after the trial answer was already right and stayed right.
+- **The warning does not separate that from hard work.** Among answers longer than 12,288 tokens, it fires on all 10 unfinished ones, and also on 23 of the 24 that end right.
+- **Sure does not mean right.** Of the trial answers with a confidence of at least 0.9, 47% were right.
 
 ![Trial answers in the long answers, coloured by right, same wrong answer and new wrong answer](docs/types.png)
 
-The same trial answers, coloured by what the model answered. Of the 22 unfinished answers, 6 had the right answer at some point and kept thinking, 1 gave one wrong answer the whole time, and 15 moved between wrong answers. The colours need the correct answer, so they cannot warn during a run.
+The same trial answers, coloured by what the model answered. Blue at the end of a row is thinking after the right answer. Of the 10 unfinished answers, 2 had the right answer at some point, and 8 moved between wrong answers. The colours need the correct answer, so they cannot warn during a run.
 
-No stopping rule clearly gives more right answers:
+Every stopping rule we tried loses right answers:
 
 | Stop at | Right answers | Thinking saved |
 |---|---|---|
-| nothing, as run | 39 | |
-| a settled answer | 39 | 20% |
-| a settled answer after 12,288 tokens | 42 | 11% |
-| 20,480 tokens | 39 | 26% |
-| 12,288 tokens | 29 | 50% |
-
-The gain of 3 may be chance. Its 95% interval is -1 to +8.
+| nothing, as run | 49 | |
+| a settled answer | 42 | 33% |
+| a settled answer after 12,288 tokens | 46 | 26% |
+| 32,768 tokens | 45 | 31% |
+| 20,480 tokens | 39 | 49% |
+| 12,288 tokens | 29 | 65% |
 
 ## Limitations
 
-- **Our token limit is low.** UkisAI allows 250,000 tokens for each AIME 2026 answer [6], and we allowed 32,768. An unfinished answer is one that we cut off, which does not prove overthinking. 16 of the 22 come from 4 problems where all 4 tries hit the limit.
+- **Our token limit is low.** UkisAI allows 250,000 tokens for each AIME 2026 answer [6], and we allowed 65,536. The limit matters. At 32,768 tokens, 22 answers were unfinished, and 10 of them ended right when we let them go on. So an unfinished answer does not prove overthinking.
 - **We tested low-bit weights only.** In one study, overthinking caused 52% of the errors at 3 bits and 26% at full precision [1], so the full weights may behave differently. We focus on low-bit versions because they are what people download. In the 30 days before 28 December 2026, UkisAI's [2 to 4-bit files](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF) had 766,018 downloads and the [full weights](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B) had 11,736.
-- **The sample is small.** With 16 problems, the 95% interval of the 39 right answers is 26 to 51.
+- **The sample is small.** With 16 problems, the 95% interval of the 49 right answers is 37 to 59.
 - **The rules have seen half of the problems.** We chose the 12,288 tokens on an earlier run of the 8 problems from 2025.
 - **The score cannot be compared with UkisAI's.** We used only problems 12 to 15 of each exam, which are among the hardest.
 - **Only short answers work.** The rules compare trial answers as text, which suits a number but not code or an essay.
