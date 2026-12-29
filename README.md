@@ -82,7 +82,7 @@ Every stopping rule we tried loses right answers, and the warning is not clearly
 
 ## Limitations
 
-- **Our token limit is low.** UkisAI allows 250,000 tokens for each AIME 2026 answer [6], and we allowed 65,536. The limit matters. At 32,768 tokens, 22 answers of each version were unfinished. When we let them go on, 10 (IQ2_S) and 13 (IQ3_XXS) of them ended right. So an unfinished answer does not prove overthinking.
+- **Our token limit is low.** UkisAI allows 250,000 tokens for each AIME 2026 answer [6], and the results above stop at 65,536. The limit matters. IQ2_S got 39 answers right with 32,768 tokens, 49 with 65,536 and 53 with 131,072, where 5 were still unfinished. So an unfinished answer does not prove overthinking.
 - **We tested low-bit weights only.** In one study, overthinking caused 52% of the errors at 3 bits and 26% at full precision [1], so the full weights may behave differently. We focus on low-bit versions because they are what people download. In the 30 days before 28 December 2026, UkisAI's [2 to 4-bit files](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF) had 766,018 downloads and the [full weights](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B) had 11,736.
 - **The sample is small.** With 16 problems, the 95% interval of the right answers is 37 to 59 for IQ2_S and 43 to 61 for IQ3_XXS.
 - **The rules have seen half of the problems.** We chose the 12,288 tokens on an earlier run of the 8 problems from 2025.
