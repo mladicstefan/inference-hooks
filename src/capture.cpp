@@ -1,4 +1,6 @@
 // Record i is the state after token i, so its top 20 predict token i + 1.
+// Do not mix continued (-n) and replayed text in one dataset. In the last layer of Qwen3.5-0.8B their
+// activations differ by about 5%.
 #include "ggml-backend.h"
 #include "ggml.h"
 #include "llama.h"

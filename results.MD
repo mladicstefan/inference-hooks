@@ -74,9 +74,11 @@ We call this a restart. It is one answer, and we noticed it after the fact. We h
 
 ## What these results do not show
 
-- They do not show how the full weights behave. We tested only low-bit versions.
+- They do not show how the full weights behave. In one study, overthinking caused 52% of the errors at 3 bits and 26% at full precision ([arXiv:2606.00206](https://arxiv.org/abs/2606.00206)). We tested low-bit versions because they are what people download. In the 30 days before 28 December 2026, UkisAI's [2 to 4-bit files](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF) had 766,018 downloads and the [full weights](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B) had 11,736.
 - They do not compare with UkisAI's score. UkisAI allows [250,000 tokens](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B) for each AIME 2026 answer, and we used only problems 12 to 15 of each exam.
 - They do not support small differences. With 16 problems, the 95% interval of the right answers is 44 to 60 for IQ2_S and 45 to 62 for IQ3_XXS.
+- They do not show that the rules work on new problems. We chose the 12,288 tokens on an earlier run of the 8 problems from 2025.
+- They do not cover long answers such as code or an essay. The rules compare trial answers as text, which suits a number.
 - They do not show that activations detect overthinking. The warning does not use them.
 
 ## Next
