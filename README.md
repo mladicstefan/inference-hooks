@@ -69,6 +69,8 @@ Every stopping rule we tried loses right answers:
 | 20,480 tokens | 39 | 49% |
 | 12,288 tokens | 29 | 65% |
 
+**Penalising words such as "wait" after the warning did not help [1].** We continued the 44 answers that got a warning within 32,768 tokens from that point to the same limit, once with the penalty and once without. The penalty made the words 61% rarer. 22 answers ended right with it and 23 without it, and the mean thinking was 24,066 and 23,980 tokens. A test of this size only shows large effects.
+
 ## Limitations
 
 - **Our token limit is low.** UkisAI allows 250,000 tokens for each AIME 2026 answer [6], and we allowed 65,536. The limit matters. At 32,768 tokens, 22 answers were unfinished, and 10 of them ended right when we let them go on. So an unfinished answer does not prove overthinking.
