@@ -15,7 +15,22 @@ All outputs are Parquet. SAEs, activation steering, directional ablation and wei
 
 ### Model diffing: base Qwen4 35B-A3B against Swift
 
-Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. The update has a relative Frobenius norm of about 0.1% and a median stable rank of 21. Embeddings, routers and experts are identical. In the 80 of them that IQ3_XXS quantizes, the difference between the two files is 17 to 122 times larger than the update, because each file has its own quantization error. Figures and methods are in [base-vs-swift.MD](base-vs-swift.MD).
+Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical. The update has a relative Frobenius norm of about 0.1% and a median stable rank of 21. In the 80 changed tensors that IQ3_XXS quantizes, the difference between the two files is 17 to 122 times larger than the update, because each file has its own quantization error. The runs are not finished. All figures, methods and limitations are in [base-vs-swift.MD](base-vs-swift.MD).
+
+**The update lowers words that open an alternative.** Both checkpoints were teacher-forced on the same 156 answers to 78 problems of AIME 2026 and GPQA Diamond. The log-probability of 12 words such as "but", "or", "wait" and "maybe" falls by 0.48 nats (0.47 to 0.50) relative to the other words. "Check" and "verify" do not fall. This was a prediction from older data, written down before the first new replay.
+
+![Mean change of the log-probability of 1,162 words from base to Swift](docs/diff-words.png)
+
+**Swift writes fewer hesitation words in its own answers.** It writes 7.6 per 1,000 reasoning tokens on AIME 2026, against 10.7 in base. On GPQA Diamond it is 11.1 against 13.4. The mean reasoning length on GPQA Diamond is 54% lower (27% to 73%), although 13 of the 50 answers are longer. On AIME 2026 the sample is too small to show a difference in length.
+
+![Reasoning tokens and hesitation words per problem, base against Swift](docs/diff-own.png)
+
+**What this does not show.**
+
+- The control for these answers is not finished.
+- Nothing here shows that the lowered words cause the shorter reasoning.
+- Swift solves 24 of 28 AIME problems and base solves 28 (exact p = 0.125). With one answer per problem, this cannot tell whether Swift is less accurate.
+- The answers cover math and science, on weights that are mostly quantized to about 3 bits.
 
 ### Overthinking in Swift at IQ2_S and IQ3_XXS
 
@@ -124,7 +139,17 @@ uv run interp/weights.py base.gguf new.gguf out/weights.parquet       # weight d
 uv run interp/split.py base.gguf live-base live-new out/splits.parquet
 ```
 
-Both checkpoints need the same architecture and tokenizer. To get a noise floor, diff one checkpoint against itself with another `-ub`.
+Both checkpoints need the same architecture and tokenizer. To get a noise floor, diff one checkpoint against itself with another `-ub`. `diff.py` splits every text into prompt, thinking and answer. It stops if the SHA-256 of the token ids differs between the two captures of a text.
+
+To let both models answer the same problems first (AIME 2026, LiveCodeBench or GPQA Diamond):
+
+```sh
+uv run interp/bench.py aime train-00000-of-00001.parquet bench/aime.prompts.jsonl   # downloaded from MathArena/aime_2026
+uv run interp/bench.py http://localhost:8080 bench/aime.prompts.jsonl bench/aime/base.jsonl
+uv run interp/score.py bench base.gguf   # accuracy, reasoning length and hesitation words, in answers.parquet
+```
+
+`score.py` runs the code of LiveCodeBench answers in a sandbox, which needs `bwrap` and `systemd-run`.
 
 ### Early-exit monitor
 

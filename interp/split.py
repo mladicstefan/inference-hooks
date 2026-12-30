@@ -9,8 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
-from gguf import GGUFReader
-from read import load
+from read import Model, load
 
 
 def split(a, b):
@@ -28,7 +27,7 @@ def chance(df, row, token):
 def main():
     if len(sys.argv) != 5:
         sys.exit(__doc__)
-    text = GGUFReader(sys.argv[1]).fields["tokenizer.ggml.tokens"].contents()
+    text = Model(sys.argv[1]).fields["tokenizer.ggml.tokens"].contents()
     rows = []
     for path in sorted(Path(sys.argv[2]).glob("*.cap")):
         if not (other := Path(sys.argv[3]) / path.name).exists():
