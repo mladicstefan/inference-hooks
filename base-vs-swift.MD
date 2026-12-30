@@ -107,7 +107,7 @@ Free-running generation of 512 tokens per prompt with greedy decoding. This run 
 - A difference that appears on one set only depends on the author of the text.
 - Both sets are still AIME problems, so this does not test other domains.
 
-The estimated GPU time is 12 minutes for the rollouts with four sequences at once, and 13 minutes for the 32 replays without the control.
+The estimated GPU time is at most 8 minutes for the rollouts, with llama-server at 292 tokens/s over four requests, and 13 minutes for the 32 replays without the control. The rollouts need no activation capture, because the replays do that.
 
 ## Reproduce
 
