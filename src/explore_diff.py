@@ -1,7 +1,8 @@
 # %% [markdown]
-# # What did the fine-tune change?
-# Run the cells in VS Code or Jupyter. Every comparison is a folder made by `diff.py`. Both models
-# read the same tokens, so token 500 of one is compared with token 500 of the other.
+# # Model diffing: base against its fine-tune
+# Run the cells in VS Code or Jupyter. Every comparison is a folder made by `diff.py`, from
+# teacher-forced runs on the same token ids. The noise floor is base against itself with another
+# batch size.
 
 # %%
 from pathlib import Path
@@ -16,11 +17,17 @@ TEXT = "aime-2025-I-12"
 NEW = 512  # tokens each model wrote on its own in the live runs
 
 INK, SOFT, GRID = "#191919", "#666666", "#e7e7e7"
+DISTANCE = "relative L2 distance"
 # name: folder of the diff, weight table, split table, colour
 COMPARE = {
-    "same model, other batch size": ("noise", None, "splits-again.parquet", "#8a8a8a"),
-    "Swift as downloaded": ("diff", "weights.parquet", "splits.parquet", "#f47230"),
-    "Swift, training only": (
+    "control: base vs base (batch size 256 vs 512)": (
+        "noise",
+        None,
+        "splits-again.parquet",
+        "#8a8a8a",
+    ),
+    "base vs Swift (IQ3_XXS)": ("diff", "weights.parquet", "splits.parquet", "#f47230"),
+    "base vs Swift (changed tensors in BF16)": (
         "clean/diff",
         "clean/weights.parquet",
         "clean/splits.parquet",
@@ -61,9 +68,8 @@ weights, splits = tables(1), tables(2)
 print("found:", ", ".join(summary))
 
 # %% [markdown]
-# ## How different are the predictions?
-# The KL divergence compares the chances of all 248,320 tokens. 0 means the same prediction. The
-# interval comes from redrawing whole texts, because the tokens of one text depend on each other.
+# ## Output distribution
+# KL(new || base) over the full vocabulary. 95% intervals from a cluster bootstrap over texts.
 
 
 # %%
@@ -82,7 +88,7 @@ pl.DataFrame(
             "tokens": len(t),
             "mean KL, nats": interval(t, pl.col("kl")),
             "median KL": round(t["kl"].median(), 5),
-            "same first choice": interval(t, pl.col("same_first").cast(pl.Float64)),
+            "top-1 agreement": interval(t, pl.col("same_first").cast(pl.Float64)),
         }
         for name, (t, _) in tokens.items()
     ]
@@ -97,9 +103,9 @@ ax.set(
     xscale="log",
     xlim=(1e-5, 10),
     ylim=(0, 1),
-    xlabel="KL divergence, nats (further right: the predictions differ more)",
-    ylabel="share of tokens with a larger KL divergence",
-    title="How often the predictions differ by more than this",
+    xlabel="KL divergence (nats)",
+    ylabel="fraction of tokens with KL > x",
+    title="Per-token KL divergence, complementary CDF",
 )
 ax.yaxis.set_major_formatter(PercentFormatter(1))
 ax.grid(axis="y")
@@ -108,9 +114,8 @@ plt.show()
 
 
 # %% [markdown]
-# ## Where in the model does the change grow?
-# The band is the 95% interval over the texts. The grey line is the noise of the calculation: a
-# change that is not above it says nothing about the training.
+# ## Residual stream distance by layer
+# Relative L2 distance of `resid_post`, mean over tokens, with a 95% bootstrap interval.
 
 
 # %%
@@ -128,17 +133,14 @@ def by_layer(ax, column, block, scale=1):
 
 fig, ax = plt.subplots(figsize=(8, 4.2))
 by_layer(ax, "change", "ffn")
-ax.set(
-    ylim=0, ylabel="distance / length", title="Distance between the two states after every layer"
-)
+ax.set(ylim=0, ylabel=DISTANCE, title="Relative L2 distance of resid_post")
 ax.yaxis.set_major_formatter(PercentFormatter(1))
 ax.legend()
 plt.show()
 
 # %% [markdown]
-# ## The same, token by token
-# One text. A dark column is a token where the two models are in a different state. This needs
-# `layers.parquet`, which is too large for the repository.
+# ## Residual stream distance by layer and position
+# One text. This needs `layers.parquet`, which is too large for the repository.
 
 # %%
 maps = {n: RUN / COMPARE[n][0] / "layers.parquet" for n in summary}
@@ -169,82 +171,80 @@ if maps:
             extent=(0, grid.shape[1] * 32, -0.5, len(grid) - 0.5),
         )
         ax.set(ylabel="layer", title=name)
-    axes[-1, 0].set(xlabel=f"token of {TEXT}, mean of every 32")
-    fig.colorbar(image, ax=axes, label="distance / length", shrink=0.7, extend="max")
+    axes[-1, 0].set(xlabel=f"token position in {TEXT}, windows of 32")
+    fig.colorbar(image, ax=axes, label=DISTANCE, shrink=0.7, extend="max")
     plt.show()
 else:
     print("no layers.parquet here, see docs/diff-tokens.png")
 
 # %% [markdown]
-# ## Which blocks cause the change at the end?
-# The parts of all blocks add up to 100%. A part below 0 works against the final change.
+# ## Per-block attribution
+# The difference in each block's write, projected onto the final residual difference. The sum over all
+# blocks is 100%.
 
 # %%
 name = list(summary)[-1]
 t, color = summary[name]
 fig, axes = plt.subplots(1, 2, figsize=(10, 3.6), sharey=True)
-for ax, block, title in zip(axes, ("attention", "ffn"), ("Attention", "FFN (experts)")):
+for ax, block, title in zip(axes, ("attention", "ffn"), ("Attention", "MoE")):
     x = t.filter(pl.col("block") == block)
     ax.bar(x["layer"], x["part"], color=color, width=0.8)
     if "part_low" in x.columns:
         ax.vlines(x["layer"], x["part_low"], x["part_high"], color=INK, linewidth=1)
     ax.axhline(0, color="#c2c2c2", linewidth=0.8)
     ax.grid(axis="y")
-    ax.set(xlabel="layer", title=f"{title}: {x['part'].sum():.0%} of the change")
+    ax.set(xlabel="layer", title=f"{title}: {x['part'].sum():.0%}")
 axes[0].yaxis.set_major_formatter(PercentFormatter(1))
-axes[0].set(ylabel="part of the final change")
+axes[0].set(ylabel="share of the final residual difference")
 fig.suptitle(name, x=0.01, ha="left", color=INK)
 plt.show()
 
 # %% [markdown]
-# ## Do the tokens take the same route?
-# Every layer sends a token to 8 of 256 experts. The experts and the routers are the same in both
-# files, so another route can only come from a changed residual stream.
+# ## Expert overlap
+# Jaccard index of the top-8 expert sets. Routers and experts are identical in both files, so the
+# routing differs only through the residual stream.
 
 # %%
 fig, ax = plt.subplots(figsize=(8, 4.2))
 by_layer(ax, "same_experts", "ffn")
 ax.set(
     ylim=(0, 1),
-    ylabel="shared / all used experts",
-    title="Experts that both models use for a token",
+    ylabel="Jaccard index",
+    title="Overlap of the top-8 experts",
 )
 ax.yaxis.set_major_formatter(PercentFormatter(1))
 ax.legend(loc="lower left")
 plt.show()
 
 # %% [markdown]
-# ## Does linear attention remember differently?
-# Every head decides how much of its memory it keeps and how strongly it writes, both from 0 to 1.
-# Full-attention layers have no such memory.
+# ## Gated DeltaNet gates
+# Mean absolute difference per head. Full-attention layers have no recurrent state.
 
 # %%
 fig, axes = plt.subplots(1, 2, figsize=(10, 3.6))
 by_layer(axes[0], "memory_keep_change", "attention")
 by_layer(axes[1], "memory_write_change", "attention")
-axes[0].set(ylim=0, ylabel="mean difference", title="Share of the memory it keeps")
-axes[1].set(ylim=0, title="How strongly it writes")
+axes[0].set(ylim=0, ylabel="mean absolute difference", title="Gated DeltaNet decay")
+axes[1].set(ylim=0, title="Gated DeltaNet write strength")
 axes[0].legend()
 plt.show()
 
 # %% [markdown]
-# ## Is it one direction?
-# 100% would mean that the fine-tune adds the same vector to every token, 0% that the change has
-# nothing in common between tokens. Methods that read a fine-tune from its mean difference need a
-# value well above the grey line.
+# ## Mean activation difference
+# Share of the squared norm of the difference that its mean over tokens explains. Methods that use
+# the difference-in-means direction need a value well above the noise floor.
 
 # %%
 fig, ax = plt.subplots(figsize=(8, 4.2))
 by_layer(ax, "constant", "ffn")
-ax.set(ylim=0, ylabel="share of the change", title="Change that is the same for every token")
+ax.set(ylim=0, ylabel="explained by the mean", title="Share of the mean activation difference")
 ax.yaxis.set_major_formatter(PercentFormatter(1))
 ax.legend()
 plt.show()
 
 # %% [markdown]
-# ## What changed in the weights?
-# Only the tensors that differ. The downloaded files are rounded to a few bits, each on its own, and
-# the rounding differs more than the training.
+# ## Weight diff
+# Only the tensors that differ. At IQ3_XXS, the quantization error is larger than the update.
 
 # %%
 fig, ax = plt.subplots(figsize=(8, 4.2))
@@ -255,8 +255,8 @@ for name, (t, color) in weights.items():
 ax.set(
     yscale="log",
     xlabel="layer",
-    ylabel="change / length",
-    title="Change of every weight matrix that differs",
+    ylabel="relative Frobenius norm of the difference",
+    title="Weight diff of every changed tensor",
 )
 ax.yaxis.set_major_formatter(PercentFormatter(1))
 ax.grid(axis="y")
@@ -278,8 +278,8 @@ pl.concat(
 )
 
 # %% [markdown]
-# ## Where do their own answers split?
-# Here every model wrote its own answer, always with the likeliest token. A dot is one problem.
+# ## First divergent token
+# Free-running generation with greedy decoding. A dot is one prompt.
 
 # %%
 fig, ax = plt.subplots(figsize=(8, 0.9 + 0.6 * len(splits)))
@@ -295,20 +295,22 @@ for y, (name, (t, color)) in enumerate(splits.items()):
         edgecolor="white",
         linewidth=0.8,
     )
-    labels.append(f"{name}\n{len(split)} of {len(t)} split")
+    # the control of this chart is a second run with the same batch size
+    name = name.replace("batch size 256 vs 512", "same settings")
+    labels.append(f"{name}\n{len(split)} of {len(t)} diverge")
 ax.set(
     yticks=range(len(splits)),
     yticklabels=labels,
     ylim=(len(splits) - 0.5, -0.5),
     xlim=0,
-    xlabel="answer tokens before the first different one",
-    title="Where the answers split",
+    xlabel="generated tokens before the first divergent token",
+    title="First divergence under greedy decoding",
 )
 ax.grid(axis="x")
 plt.show()
 
 # %% [markdown]
-# ## On which tokens do they disagree?
+# ## Largest shifts by vocabulary entry
 # `up` counts how often Swift makes a token at least twice as likely as base, `down` at most half as
 # likely, among the tokens that had a chance of over 1%.
 
