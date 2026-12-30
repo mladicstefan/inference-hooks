@@ -16,7 +16,7 @@ The runs are not finished. This page gets an update after each step.
 
 - **Suppressed words.** On the same text, the fine-tuning update lowers words that open an alternative, such as "but", "or", "wait" and "maybe". It does not lower "check" and "verify". This was a prediction from older data. The drop shows in all 76 problems where these words are likely.
 - **Own answers.** Swift writes fewer hesitation words per 1,000 reasoning tokens on all three benchmarks. Its mean reasoning length is 54% lower on GPQA Diamond, although 13 of the 50 answers are longer. On AIME 2026 and LiveCodeBench the sample is too small to show a difference in length.
-- **Accuracy.** Swift solves fewer problems than base on all three benchmarks, 102 against 112 of 128 in total. None of the differences is significant, so the sample is too small to tell whether Swift is less accurate.
+- **Accuracy.** Of 128 problems, Swift has 102 correct, 23 wrong and 3 truncated. Base has 112 correct, 13 wrong and 3 truncated. Swift is behind on all three benchmarks. None of the differences is significant, so the sample is too small to tell whether Swift is less accurate.
 - **Weights.** 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical.
 
 These results do not show that the suppressed words are the reason for the shorter reasoning.
@@ -93,7 +93,7 @@ The values are changes of the summed probability, from the 20 most likely tokens
 
 ![Reasoning tokens and hesitation words per problem, base against Swift](docs/diff-own.png)
 
-Each dot is one problem. Below the diagonal, Swift has the lower value. The legend counts the problems on each side and gives the change of the mean with its 95% interval.
+Each dot is one problem. Below the diagonal, Swift has the lower value. The legend counts the problems on each side and gives the change of the mean with its 95% interval. A cross marks a truncated answer, whose length is a lower bound.
 
 | Mean per answer | Base | Swift | Difference |
 |---|---|---|---|
@@ -110,17 +110,40 @@ Hesitation words are "but", "wait", "hmm" and "actually". Swift's reasoning is s
 
 ## Accuracy
 
-| | Base correct | Swift correct | Only base correct | Only Swift correct | Exact p |
-|---|---|---|---|---|---|
-| AIME 2026 | 28 of 28 | 24 of 28 | 4 | 0 | 0.125 |
-| GPQA Diamond | 46 of 50 | 45 of 50 | 3 | 2 | 1.0 |
-| LiveCodeBench | 38 of 50 | 33 of 50 | 10 | 5 | 0.30 |
+An answer is wrong if the checkpoint finished it and the result is not correct. It is truncated if it reached the limit of 131,072 tokens. All truncated answers were still in the reasoning, so they have no result.
 
-Over all 128 problems, only base is correct in 17 and only Swift in 7 (exact p = 0.064). This pooled test was not planned.
+| | Checkpoint | Correct | Wrong | Truncated |
+|---|---|---|---|---|
+| AIME 2026, 28 problems | Base | 28 | 0 | 0 |
+| | Swift | 24 | 3 | 1 |
+| GPQA Diamond, 50 problems | Base | 46 | 3 | 1 |
+| | Swift | 45 | 5 | 0 |
+| LiveCodeBench, 50 problems | Base | 38 | 10 | 2 |
+| | Swift | 33 | 15 | 2 |
+| All, 128 problems | Base | 112 | 13 | 3 |
+| | Swift | 102 | 23 | 3 |
 
-Answers that reached the token limit count as wrong. These are one AIME answer by Swift, one GPQA answer by base, and two LiveCodeBench answers by each.
+Both checkpoints have 3 truncated answers. The gap between them comes from wrong answers.
 
-**Errors of the LiveCodeBench tests.** Every rejected program was run again and checked. In abc397_d the test data has a wrong expected output, and both programs are right. In arc191_c several outputs are valid, but the tests accept only one. Swift's program is right there, and the one by base is too slow. With these corrections it is 39 against 35, and the pooled numbers are 17 and 8 (exact p = 0.11).
+| | Only base correct | Only Swift correct | Exact p |
+|---|---|---|---|
+| AIME 2026 | 4 | 0 | 0.125 |
+| GPQA Diamond | 3 | 2 | 1.0 |
+| LiveCodeBench | 10 | 5 | 0.30 |
+| All, not planned | 17 | 7 | 0.064 |
+
+| | Base | Swift |
+|---|---|---|
+| AIME 2026, wrong | none | I-03, II-06, II-15 |
+| AIME 2026, truncated | none | I-15 |
+| GPQA Diamond, wrong | 010, 079, 113 | 079, 085, 102, 113, 130 |
+| GPQA Diamond, truncated | 090 | none |
+| LiveCodeBench, wrong | 3795, abc388_f, abc389_e, abc390_e, abc392_g, abc393_e, abc396_e, abc397_d, arc191_c, arc192_a | 3674, 3795, abc387_f, abc388_f, abc389_g, abc390_d, abc391_e, abc396_e, abc397_b, abc397_d, abc399_f, abc400_b, arc191_c, arc195_a, arc196_a |
+| LiveCodeBench, truncated | arc190_c, arc193_d | arc190_c, arc193_d |
+
+GPQA Diamond numbers are the rows of `gpqa_diamond.csv`, counted from 0.
+
+**Errors of the LiveCodeBench tests.** Every rejected program was run again and checked. In abc397_d the test data has a wrong expected output, and both programs are right. In arc191_c several outputs are valid, but the tests accept only one. Swift's program is right there, and the one by base is too slow. The tables above do not include these corrections. With them, base has 39 correct and 9 wrong answers and Swift has 35 and 13, and the pooled numbers are 17 and 8 (exact p = 0.11).
 
 UkisAI reports 94.0% for base and 95.3% for Swift on AIME 2026, 87.1% and 87.2% on GPQA Diamond, and 65.0% and 72.2% on LiveCodeBench. Those are means over three to five seeds with other token limits, on the full weights. The sample here points the other way, but it has one answer per problem and weights of about 3 bits.
 
