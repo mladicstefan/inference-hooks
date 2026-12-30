@@ -116,4 +116,4 @@ This is a separate test. Each model wrote 512 tokens per problem and always took
 
 ## Files
 
-[`src/explore_diff.py`](src/explore_diff.py) draws the charts. The tables are in `runs/base-swift/`. `interp/diff.py`, `interp/weights.py` and `interp/split.py` make them, and the [README](README.md#compare-two-models) shows how to run them.
+[`src/explore_diff.py`](src/explore_diff.py) draws the charts. The tables are in `runs/base-swift/`. `interp/diff.py`, `interp/weights.py` and `interp/split.py` make them, and the [README](README.md#model-diffing) shows how to run them.

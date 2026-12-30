@@ -1,50 +1,58 @@
 # inference-hooks
 
-Reasoning models often keep thinking after they have the answer. These scripts hook a GGUF model in llama.cpp, warn when that may be happening, and save the activations.
+Activation capture and model diffing for GGUF models in llama.cpp, and an early-exit monitor for overthinking in chain-of-thought (CoT) models. It hooks the ggml graph through the public eval callback, so llama.cpp needs no patches.
+
+| | |
+|---|---|
+| **Activation capture** | Per-token caching of any tensor in the graph: `resid_mid` and `resid_post` at every layer, MoE routing, Gated DeltaNet gates, final hidden state |
+| **State checkpointing** | Bit-exact restore of the KV cache and the recurrent state at any token, to replay with other hook points or to resample the continuation |
+| **Model diffing** | Teacher-forced comparison of two checkpoints: KL divergence, residual stream distance, per-block attribution, expert overlap, weight diff |
+| **Early-exit monitor** | Forced trial answers and an answer-convergence rule, without training or labels |
+
+All outputs are Parquet. SAEs, activation steering, directional ablation and weight editing are not implemented.
+
+## Results
+
+### Model diffing: base Qwen4 35B-A3B against Swift
+
+Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. The update has a relative Frobenius norm of about 0.1% and a median stable rank of 21. Embeddings, routers and experts are identical. In the 80 of them that IQ3_XXS quantizes, the difference between the two files is 17 to 122 times larger than the update, because each file has its own quantization error. Figures and methods are in [base-vs-swift.MD](base-vs-swift.MD).
+
+### Overthinking in Swift at IQ2_S and IQ3_XXS
 
 ![The two warning rules, then the trial answers and first warnings of 64 answers by each model version](docs/settled.gif)
 
-## Approach
+16 AIME problems with 4 rollouts each, at 2.75 and 3.25 bits per weight. IQ2_S solves 53 of 64 and IQ3_XXS 55. All numbers are in [results.MD](results.MD).
 
-1. **Force an answer.** Every 1,024 tokens, close the thinking in a second slot and let the model complete `The final answer is \boxed{`. This is a trial answer. Its confidence is the geometric mean of its token probabilities ([DEER](https://arxiv.org/abs/2504.15895)).
-2. **Warn.** Fire after 3 equal trial answers in a row with a confidence of at least 0.9 ([Liu and Wang](https://arxiv.org/abs/2506.02536)), or after 12,288 tokens without a sure one. This needs no training and no answer key.
-3. **Save the state.** Write any tensor you name and the top 20 next tokens to Parquet, for every token. The warning does not use these yet.
+**Method.** Every 1,024 tokens, a second slot closes the CoT and forces `The final answer is \boxed{`. The confidence of this trial answer is the geometric mean of its token probabilities ([DEER](https://arxiv.org/abs/2504.15895)). The monitor fires after 3 equal trial answers in a row with a confidence of at least 0.9 ([Liu and Wang](https://arxiv.org/abs/2506.02536)), or after 12,288 tokens without a confident one.
 
-## What we found
-
-We ran UkisAI's Swift Qwen4 35B-A3B at 2.75 bits (IQ2_S) and 3.25 bits (IQ3_XXS) on 16 hard AIME problems, 4 tries each. IQ2_S got 53 of 64 right and IQ3_XXS got 55. We forced the trial answers afterwards, from the saved tokens.
-
-### Confidence finds long thinking, not overthinking
+**Confidence tracks CoT length, not overthinking.** Past 12,288 tokens, the monitor fires on all 10 unfinished rollouts, but also on 52 of the 53 that end correct.
 
 ![Confidence of every trial answer, IQ2_S on the left and IQ3_XXS on the right](docs/confidence.png)
 
-One row per answer, one cell per trial answer. Dark is sure, the dot is the first warning. Past 12,288 tokens, it fires on all 10 unfinished answers, but also on 52 of the 53 that end right.
+**23% (IQ2_S) and 34% (IQ3_XXS) of the CoT in correct rollouts comes after answer convergence.** Early exit still loses correct answers, and the rules are not clearly better than a fixed token budget.
 
-### A quarter to a third of the thinking comes after the right answer
+![Trial answers in the long rollouts, coloured by correct, same wrong answer and new wrong answer](docs/types.png)
 
-![Trial answers in the long answers, coloured by right, same wrong answer and new wrong answer](docs/types.png)
+**One rollout restarts its search.** The figure shows the cosine self-similarity of the final hidden state between windows of 240 tokens in one IQ2_S rollout. The trial answer is correct from about token 19,500. Near token 28,500 the state returns to the region of the opening search, the next-token entropy rises, and the next trial answer is wrong. The rollout still ends correct.
 
-The same trial answers, coloured with the answer key. Blue at the end of a row is thinking after the right answer: 23% (IQ2_S) and 34% (IQ3_XXS) of all thinking in right answers. Stopping early still costs right answers, and our rules are not clearly better than a fixed token limit.
+<img src="docs/heatmap.png" width="620" alt="Next-token entropy over one rollout, and the cosine self-similarity of the final hidden state">
 
-### In one answer, the activations show the model starting over
+### Limitations
 
-<img src="docs/heatmap.png" width="620" alt="Entropy over one answer, and the similarity of the model's state between all parts of it">
+- The token budget was 131,072. UkisAI allows [250,000](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B), and accuracy was still rising with the budget.
+- Only low-bit quantizations were tested.
+- 16 problems have the power to show large effects only.
+- The restart is one rollout, found after the fact.
 
-One IQ2_S answer compared with itself. Each cell is the cosine similarity of the last hidden state between two stretches of 240 tokens. Red far from the diagonal means that the model came back to an earlier state.
+## Next
 
-The first 6,000 tokens are a search for an approach. The trial answer is right from about token 19,500. Near 28,500 the state looks like that search again, the entropy rises, and the next trial answer is wrong. The answer still ends right.
+None of this is implemented yet.
 
-This is one answer. The next step is to test on all 64 whether such a restart predicts a changed trial answer better than confidence does.
+1. **Feature localization.** Find the layers and directions that separate loops and restarts from normal reasoning, with linear probes and difference-in-means directions. Test on all 64 rollouts whether they predict a changed trial answer better than confidence does.
+2. **Causal validation.** Intervene on these directions at inference time with activation steering and directional ablation.
+3. **Weight editing.** If ablation helps, make it permanent with weight orthogonalization.
 
-## Limits
-
-- We stopped at 131,072 tokens. UkisAI allows [250,000](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B), and right answers were still rising with the limit.
-- We tested only low-bit weights, because those are what people download.
-- 16 problems only show large differences.
-
-All numbers are in [results.MD](results.MD).
-
-## Run
+## Setup
 
 You need [uv](https://docs.astral.sh/uv/), CMake 3.20, GCC 15 or newer, and llama.cpp:
 
@@ -55,70 +63,71 @@ cmake --build llama.cpp/build --target llama llama-server -j
 cmake -B build -DLLAMA_CPP="$PWD/llama.cpp" && cmake --build build -j
 ```
 
-### Warn while the model thinks
+## Usage
 
-```sh
-llama.cpp/build/bin/llama-server -m model.gguf -np 2 -c 8192 --temp 0 --port 8080 &
-uv run interp/settled.py http://localhost:8080 -ask "Grace weighs 125 pounds. Alex weighs 2 pounds less than 4 times what Grace weighs. What are their combined weights in pounds?" -every 128 -max 1400
-```
-
-### Save activations
+### Activation capture
 
 ```sh
 # ids.txt holds token ids such as [2, 90448, 6982]
 build/capture model.gguf ids.txt out.cap l_out-5,l_out-23
 uv run interp/read.py out.cap   # writes out.parquet
 
-# Qwen4 has four residual streams and calls them l_last-5, 8,192 values per token for all four
+# Qwen4 has 4 hyper-connection streams: resid_post is l_last-N with d = 4 x 2,048
 build/capture qwen4.gguf ids.txt out.cap l_last-5,l_last-23
 
-# several texts at once, each with its own file
+# batched, one output file per sequence
 build/capture model.gguf a.txt,b.txt,c.txt,d.txt a.cap,b.cap,c.cap,d.cap all
-
-# then run the cells of src/explore.py to draw the charts
-uv sync --group notebook
 ```
 
-### Go back to any token
+An unknown tensor name prints all hook points of the model. `all` caches this set, about 30 KB per token for Qwen4 35B:
+
+| Activation | Tensors | Stored as |
+|---|---|---|
+| `resid_mid`, `resid_post` | `ffn_inp`, `l_out` (Qwen4: `hc_combine`, `l_last`) | L2 norm and a 64-bucket count sketch, float32 |
+| Top-k experts and their routing weights | `ffn_moe_topk`, `ffn_moe_weights` | float16 |
+| Gated DeltaNet decay (log) and write strength, per head | `gate`, `beta_sigmoid` | float16 |
+| Final hidden state after the norm | `result_norm` | float16 |
+
+Count sketches are linear, so activation differences can be computed across files. The relative standard error of one norm is about 9%. The full residual stream would take 1.6 MB per token.
+
+For linear probes and SAEs, name the layer to cache the full vectors. Train and evaluate on teacher-forced activations of the same quantization. Activations from generation differ slightly because of the batch size.
+
+`src/explore.py` and `src/explore_diff.py` are the notebooks for the figures. They need `uv sync --group notebook`.
+
+### State checkpointing
 
 ```sh
-# -every 1024 also saves checkpoints to out.state, -n generates new tokens
+# checkpoint every 1,024 tokens into out.state, and generate 500 tokens
 build/capture model.gguf ids.txt out.cap all -every 1024 -n 500
 
-# replay from token 700 and save other tensors, or generate 200 other tokens from there
+# replay from token 700 with another hook point, or resample the continuation
 build/capture model.gguf out.state deep.cap l_out-23 -at 700
 build/capture model.gguf out.state other.cap all -at 700 -n 200 -temp 1
 
-# checks on your model that a restored state gives the same numbers, bit for bit
+# checks that restored activations are bit-exact
 uv run interp/test_restore.py model.gguf
 ```
 
-### Compare two models
-
-An example with charts: [base Qwen4 against its fine-tune Swift](base-vs-swift.MD).
+### Model diffing
 
 ```sh
-# the same token ids for both, one file per text
+# teacher-force both checkpoints on the same token ids
 for x in ids/*.txt; do
     build/capture base.gguf $x base/$(basename $x .txt).cap all
     build/capture new.gguf $x new/$(basename $x .txt).cap all
 done
-uv run interp/diff.py base.gguf new.gguf base new out   # activations, experts, KL divergence
-uv run interp/weights.py base.gguf new.gguf out/weights.parquet
+uv run interp/diff.py base.gguf new.gguf base new out                 # activations, routing, KL
+uv run interp/weights.py base.gguf new.gguf out/weights.parquet       # weight diff
 
-# where they first write a different token on their own: capture with -n first, without shared text
+# first divergent token under greedy decoding, from free-running captures made with -n
 uv run interp/split.py base.gguf live-base live-new out/splits.parquet
 ```
 
-`all` saves these for every token, in about 30 KB for Qwen4 35B:
+Both checkpoints need the same architecture and tokenizer. To get a noise floor, diff one checkpoint against itself with another `-ub`.
 
-| What | Tensors | Saved as |
-|---|---|---|
-| Residual stream after every attention and FFN block | `ffn_inp`, `l_out` (Qwen4: `hc_combine`, `l_last`) | exact length and a sketch of 64 numbers |
-| Experts of every token and their weights | `ffn_moe_topk`, `ffn_moe_weights` | in full |
-| How much linear attention keeps and writes, per head | `gate`, `beta_sigmoid` | in full |
-| Last hidden state, which gives all logits | `result_norm` | in full |
+### Early-exit monitor
 
-For linear probes and SAEs, name the layer (`l_out-20`, or `l_last-20` for Qwen4) to save the full vectors. Train and test on replayed tokens of the same file, because generated tokens give slightly different activations.
-
-A sketch adds every value to one of 64 sums with a random sign. The difference of two sketches is the sketch of the difference, so two files can be compared without the full vectors, which would take 1.6 MB per token. One length from a sketch is off by about 9%, a mean over many tokens is not.
+```sh
+llama.cpp/build/bin/llama-server -m model.gguf -np 2 -c 8192 --temp 0 --port 8080 &
+uv run interp/settled.py http://localhost:8080 -ask "Grace weighs 125 pounds. Alex weighs 2 pounds less than 4 times what Grace weighs. What are their combined weights in pounds?" -every 128 -max 1400
+```
