@@ -22,7 +22,7 @@ An orange line means something only where it is above the grey line.
 
 - Training changed only the attention weights. 100 of 912 tensors differ, all in the full and linear attention of the 40 layers. The experts, the routers and the token tables are the same in both files.
 - Training moved each of these matrices by about 0.1%. In the downloaded files most of them differ by 2% to 12%, because each file was rounded separately.
-- After the last layer, the internal state of Swift differs from base by 16%. Another batch size alone changes it by 9%.
+- After the last layer, the distance between the internal states of base and Swift is 16% of their length. Between two runs of base with different batch sizes it is 9%.
 - Both models have the same first choice for 96.3% of the tokens. Base with another batch size has the same first choice for 98.1%.
 - When each model writes its own answer, the two answers differ after 2 to 56 tokens. This happened in all 16 problems.
 
@@ -53,9 +53,14 @@ The brackets hold the 95% interval over the texts. With 4 texts it is a rough gu
 
 ### 2. Internal state in each layer
 
-![Change of the residual stream after every layer](docs/diff-layers.png)
+![Distance between the states of the two models after every layer](docs/diff-layers.png)
 
-The residual stream is the state that each layer reads and adds to. The chart shows how far this state moved after each layer, divided by its length. The change is largest at layer 24, with 21% for Swift and 12% for the noise. The band around each line is the 95% interval.
+The residual stream is the state that each layer reads and adds to. It is a list of 8,192 numbers for every token. The chart takes the state of both models at the same token and layer, and shows the distance between the two, divided by the length of the state in base. 0% means that the two states are equal.
+
+- Orange is the distance between base and Swift. It is largest at layer 24, with 21%.
+- Grey is the distance between two runs of base, one with batches of 512 tokens and one with 256. It is 12% at layer 24. Swift is not part of the grey line.
+
+The state of Swift is not larger than that of base. At layer 24 the mean length is 39.5 in base and 39.6 in Swift. The states have the same length and point in slightly different directions. The band around each line is the 95% interval.
 
 ### 3. Internal state at each token
 

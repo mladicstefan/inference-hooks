@@ -128,7 +128,9 @@ def by_layer(ax, column, block, scale=1):
 
 fig, ax = plt.subplots(figsize=(8, 4.2))
 by_layer(ax, "change", "ffn")
-ax.set(ylim=0, ylabel="change / length", title="Change of the residual stream after every layer")
+ax.set(
+    ylim=0, ylabel="distance / length", title="Distance between the two states after every layer"
+)
 ax.yaxis.set_major_formatter(PercentFormatter(1))
 ax.legend()
 plt.show()
@@ -168,7 +170,7 @@ if maps:
         )
         ax.set(ylabel="layer", title=name)
     axes[-1, 0].set(xlabel=f"token of {TEXT}, mean of every 32")
-    fig.colorbar(image, ax=axes, label="change / length", shrink=0.7, extend="max")
+    fig.colorbar(image, ax=axes, label="distance / length", shrink=0.7, extend="max")
     plt.show()
 else:
     print("no layers.parquet here, see docs/diff-tokens.png")
