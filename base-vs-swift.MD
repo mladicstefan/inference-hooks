@@ -1,68 +1,106 @@
 # Base Qwen4 against Swift
 
-What did UkisAI's fine-tune Swift change in Qwen4 35B-A3B? Both models read the same tokens: 16 AIME problems with the answers that Swift had written, cut at 8,192 tokens. `diff.py`, `weights.py` and `split.py` compared them. The charts come from [`src/explore_diff.py`](src/explore_diff.py), the tables are in `runs/base-swift/`.
+Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page shows what the fine-tune changed in the weights, in the internal state and in the predictions.
 
-> First version. The charts of the activations use 4 of the 16 texts (18,338 tokens). The runs that show the training alone, without the rounding of the weights, are not done yet.
+This is a first version. Charts 1 to 7 use 4 of the 16 texts, which hold 18,338 tokens. The runs that separate training from rounding are still going.
 
-## Main points
+## What I compared
 
-- **Only attention was trained.** 100 of 912 tensors differ, all in the full and linear attention of the 40 layers. The experts, the routers and the token tables are the same in both files.
-- **The training is small, the rounding is large.** The training moved every changed matrix by about 0.1%. In the IQ3_XXS files they differ by 2% to 11%, because each file was rounded on its own. The activations below show both together.
-- **The calculation has noise too.** The same model with another batch size already changes the state in the late layers by about 10%. Swift changes it by about 16% to 20%.
-- **The models still agree on most tokens.** They have the same first choice for 96.3% of the tokens. The same model with another batch size has 98.1%.
-- **On their own they split quickly.** In all 16 problems the two answers split after 2 to 56 tokens. Base run twice with the same settings never split (4 of 4).
+Both models are IQ3_XXS files, so most of their weights are rounded to a few bits. Both read the same text, token by token. The text is 16 AIME problems with answers that Swift wrote earlier, cut at 8,192 tokens. Because the text is the same, token 500 in base can be compared with token 500 in Swift.
 
-## Predictions
+The charts use three colours.
 
-| | Mean KL divergence, nats | Same first choice |
+| Colour | Comparison | What it shows |
 |---|---|---|
-| Base twice, other batch size | 0.012 (0.008 to 0.015) | 98.1% (97.9% to 98.3%) |
-| Base against Swift, as downloaded | 0.030 (0.023 to 0.036) | 96.3% (95.7% to 96.8%) |
+| Orange | Base against Swift, as downloaded | Training and rounding together |
+| Grey | Base against base, with batches of 256 tokens where the first run had 512 | Noise of the calculation |
+| Blue | Base against Swift, with the changed weights unrounded | Training alone, so far only in chart 8 |
 
-In brackets the 95% interval over the texts. With 4 texts it is only a rough guide.
+An orange line means something only where it is above the grey line.
+
+## Results
+
+- Training changed only the attention weights. 100 of 912 tensors differ, all in the full and linear attention of the 40 layers. The experts, the routers and the token tables are the same in both files.
+- Training moved each of these matrices by about 0.1%. In the downloaded files most of them differ by 2% to 12%, because each file was rounded separately.
+- After the last layer, the internal state of Swift differs from base by 16%. Another batch size alone changes it by 9%.
+- Both models have the same first choice for 96.3% of the tokens. Base with another batch size has the same first choice for 98.1%.
+- When each model writes its own answer, the two answers differ after 2 to 56 tokens. This happened in all 16 problems.
+
+The orange numbers do not show how much of the difference comes from training. The blue runs will show that.
+
+## Charts
+
+### 1. Predictions
 
 ![Share of tokens above every KL divergence](docs/diff-kl.png)
 
-## Residual stream
+At every token, a model gives each of the 248,320 possible next tokens a chance. The KL divergence measures how far apart the chances of the two models are, and 0 means they are equal. The line shows the share of tokens above each value. 5.3% of the tokens are above 0.1 for Swift, and 1.3% for the noise.
 
-The change grows until layer 23 and stays high after that. The grey line is the noise of the calculation.
+| | Mean KL divergence, nats | Same first choice |
+|---|---|---|
+| Base, other batch size | 0.012 (0.008 to 0.015) | 98.1% (97.9% to 98.3%) |
+| Base against Swift | 0.030 (0.023 to 0.036) | 96.3% (95.7% to 96.8%) |
+
+The brackets hold the 95% interval over the texts. With 4 texts it is a rough guide.
+
+### 2. Internal state in each layer
 
 ![Change of the residual stream after every layer](docs/diff-layers.png)
 
-One answer, token by token:
+The residual stream is the state that each layer reads and adds to. The chart shows how far this state moved after each layer, divided by its length. The change is largest at layer 24, with 21% for Swift and 12% for the noise. The band around each line is the 95% interval.
+
+### 3. Internal state at each token
 
 ![Change at every token and layer of one answer](docs/diff-tokens.png)
 
-Few blocks cause most of the change at the end: the attention of layers 36, 33 and 29 and the experts of layer 39 make up 58% of it.
+This is the measure of chart 2 for one answer. Tokens run from left to right and layers from bottom to top. Darker means more change. The upper map is the noise and the lower map is Swift. Of the 23 stretches of 32 tokens that change most in Swift, 18 are also among the 23 that change most in the noise. The model reacts strongly to any small change at these places.
+
+### 4. Which blocks cause the change
 
 ![Part of every block in the final change](docs/diff-blocks.png)
 
-Up to 14% of the change (layer 11) is the same for every token, against 0.3% at most in the noise. So the difference has a small common direction, but most of it depends on the token.
+Each layer has an attention block and an FFN block with the experts. A bar shows how much of the change after the last layer comes from that block, and all bars add up to 100%. The attention of layers 36, 33 and 29 and the experts of layer 39 make up 58%. The weights of the experts are the same in both files, so their bars come from a changed input.
+
+### 5. Is it the same change for every token?
 
 ![Share of the change that is the same for every token](docs/diff-constant.png)
 
-## Experts and linear attention
+100% would mean that Swift adds one fixed vector to the state of every token. The highest value is 14%, at layer 11. The noise stays below 0.3%. Most of the change depends on the token.
 
-The experts are the same in both files, so a token only takes another route because its state changed. On average both models share 88% of the experts they use for a token. Noise alone gives 93%.
+### 6. Experts
 
 ![Shared experts in every layer](docs/diff-experts.png)
 
+Each layer sends a token to 8 of 256 experts. The chart shows how many of the experts used by either model are used by both. The mean over all layers is 88% for Swift and 93% for the noise. The routers are the same in both files, so a token goes to other experts only because its state changed.
+
+### 7. Linear attention
+
 ![Change of what linear attention keeps and writes](docs/diff-memory.png)
 
-## Weights
+30 of the 40 layers use linear attention, which has a memory of fixed size. At every token, each head decides how much of the memory it keeps and how strongly it writes, both between 0 and 1. The chart shows the mean difference between the models. The largest differences are 0.010 for keeping and 0.022 for writing. The noise reaches 0.006 and 0.013.
 
-Without the rounding, the change is concentrated in few directions: its stable rank is about 3% of what random noise of the same shape would have.
+### 8. Weights
 
 ![Change of every weight matrix that differs](docs/diff-weights.png)
 
-## Own answers
+Each dot is one of the 100 changed matrices, and the scale is logarithmic. The blue dots compare the unrounded weights, and the orange dots compare the downloaded files. 20 matrices are not rounded in the downloaded files, so their orange dots are hidden behind the blue ones.
+
+The training changed the weights in few directions. The stable rank of the change is about 3% of the value for random noise of the same shape.
+
+### 9. Own answers
 
 ![Tokens before the answers split](docs/diff-splits.png)
 
+This is a separate test. Each model wrote 512 tokens per problem and always took its likeliest token. A dot is one problem and shows how many tokens were the same before the first different one. As a control, base wrote the answers to 4 problems twice with the same settings. Those answers were identical.
+
 ## Limits
 
-- Swift wrote the text that both models read, so base reads text it might not have written.
-- 16 problems of one kind, only the first 8,192 tokens.
-- The base file came with a more strongly rounded n-gram table. Both models used Swift's copy here.
-- The lengths of changes come from sketches of 64 numbers. One length is off by about 9%, the means are not.
-- The unrounded weights come from the files of unsloth (base) and bartowski (Swift). The tensors that are not rounded in the IQ3_XXS files are the same there, byte for byte.
+- Swift wrote the text that both models read. Base may have written something else.
+- The test has 16 problems of one kind and only the first 8,192 tokens of each text.
+- The base file came with an n-gram table that was rounded more. Both models used Swift's table here.
+- Charts 2 to 5 use sketches of 64 numbers in place of the full state. A single length is off by about 9%. This error averages out over many tokens.
+- The unrounded weights come from the files of unsloth for base and bartowski for Swift. The 20 matrices that are not rounded in the downloaded files are identical there.
+
+## Files
+
+[`src/explore_diff.py`](src/explore_diff.py) draws the charts. The tables are in `runs/base-swift/`. `interp/diff.py`, `interp/weights.py` and `interp/split.py` make them, and the [README](README.md#compare-two-models) shows how to run them.
