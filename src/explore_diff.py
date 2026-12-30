@@ -1,8 +1,8 @@
 # %% [markdown]
 # # Model diffing: base against its fine-tune
 # Run the cells in VS Code or Jupyter. Every comparison is a folder made by `diff.py`, from
-# teacher-forced runs on the same token ids. The noise floor is base against itself with another
-# batch size.
+# teacher-forced runs on the same token ids. The control is base against itself with another
+# prefill chunk size (`-ub`), which gives the noise floor.
 
 # %%
 from pathlib import Path
@@ -20,7 +20,7 @@ INK, SOFT, GRID = "#191919", "#666666", "#e7e7e7"
 DISTANCE = "relative L2 distance"
 # name: folder of the diff, weight table, split table, colour
 COMPARE = {
-    "control: base vs base (batch size 256 vs 512)": (
+    "control: base vs base": (
         "noise",
         None,
         "splits-again.parquet",
@@ -295,8 +295,6 @@ for y, (name, (t, color)) in enumerate(splits.items()):
         edgecolor="white",
         linewidth=0.8,
     )
-    # the control of this chart is a second run with the same batch size
-    name = name.replace("batch size 256 vs 512", "same settings")
     labels.append(f"{name}\n{len(split)} of {len(t)} diverge")
 ax.set(
     yticks=range(len(splits)),

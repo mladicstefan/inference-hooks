@@ -13,10 +13,10 @@ The main comparison is base against Swift, in orange. Base against base, in grey
 | Colour | Comparison | Isolates |
 |---|---|---|
 | Orange | Base against Swift, both IQ3_XXS | Fine-tuning update and quantization error together |
-| Grey, control | Base against base, physical batch size (`-ub`) 256 against 512 | Noise floor of the inference numerics |
+| Grey, control | Base against base | Noise floor of the inference numerics |
 | Blue | Base against Swift, with the 100 changed tensors in BF16 | Fine-tuning update alone, so far only in chart 8 |
 
-The control does not involve Swift. Weights and token ids are the same in both runs, and only the batch size differs. In exact arithmetic the difference would be 0. An effect in orange counts only where it is above grey.
+The control does not involve Swift. Weights and token ids are the same in both runs. The only difference is the prefill chunk size (`-ub`), 256 tokens per forward pass against 512. In exact arithmetic the difference would be 0. An effect in orange counts only where it is above grey.
 
 Intervals are 95% cluster bootstrap intervals over sequences. With 4 sequences they are a rough guide.
 
@@ -89,7 +89,7 @@ Relative Frobenius norm of the difference for each of the 100 changed tensors, o
 
 ![Generated tokens before the first divergence for every prompt](docs/diff-splits.png)
 
-Free-running generation of 512 tokens per prompt with greedy decoding. This run is separate from the teacher-forced activations. The control in this chart is a different one: base generated 4 of the prompts twice with the same settings, and the outputs were identical. It does not cover another batch size, so this chart has no noise floor. Base may also diverge from itself with another batch size.
+Free-running generation of 512 tokens per prompt with greedy decoding. This run is separate from the teacher-forced activations. The control in this chart is a different one: base generated 4 of the prompts twice with the same settings, and the outputs were identical. It does not cover another chunk size, so this chart has no noise floor. Base may also diverge from itself with another chunk size.
 
 ## Limitations
 
