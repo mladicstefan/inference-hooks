@@ -97,9 +97,9 @@ ax.set(
     xscale="log",
     xlim=(1e-5, 10),
     ylim=(0, 1),
-    xlabel="KL divergence, nats",
-    ylabel="tokens above it",
-    title="How many tokens are predicted differently",
+    xlabel="KL divergence, nats (further right: the predictions differ more)",
+    ylabel="share of tokens with a larger KL divergence",
+    title="How often the predictions differ by more than this",
 )
 ax.yaxis.set_major_formatter(PercentFormatter(1))
 ax.grid(axis="y")

@@ -32,9 +32,17 @@ The orange numbers do not show how much of the difference comes from training. T
 
 ### 1. Predictions
 
-![Share of tokens above every KL divergence](docs/diff-kl.png)
+![Share of tokens with a larger KL divergence than the value on the horizontal axis](docs/diff-kl.png)
 
-At every token, a model gives each of the 248,320 possible next tokens a chance. The KL divergence measures how far apart the chances of the two models are, and 0 means they are equal. The line shows the share of tokens above each value. 5.3% of the tokens are above 0.1 for Swift, and 1.3% for the noise.
+After every token of the text, a model gives each of the 248,320 possible next tokens a chance. The KL divergence is one number for how far apart the chances of the two models are at that place. 0 means they are equal. The 18,338 tokens give 18,338 such numbers. These are three of them.
+
+| KL divergence | Text so far ends with | Next token | Chance in base | Chance in Swift |
+|---|---|---|---|---|
+| 0.001 | `any sign. Condition` | `1` | 89.0% | 90.6% |
+| 0.1 | `Pattern (---):` | ` a` | 78.5% | 57.8% |
+| 0.8 | `c<0 then b<c<0` | `.` | 85.9% | 38.7% |
+
+To read the chart, pick a value on the horizontal axis, for example 0.1. The height of the line is the share of tokens with a larger KL divergence. At 0.1 this is 5.3% for Swift, which is 977 tokens, and 1.3% for the noise, which is 236 tokens. A lower line means that the two models predict more alike.
 
 | | Mean KL divergence, nats | Same first choice |
 |---|---|---|
