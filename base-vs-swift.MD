@@ -27,6 +27,8 @@ These results do not show that the suppressed words are the reason for the short
 
 **Answers.** 28 problems of AIME 2026, without I-12 and II-12, 50 random problems of GPQA Diamond and 50 random problems of LiveCodeBench. Each checkpoint answers each problem once, with reasoning effort xhigh, temperature 1, top-p 0.95, top-k 20 and at most 131,072 tokens.
 
+**Left out.** I-12 and II-12 were excluded before the first new answer. The four hesitation words had been chosen on older rollouts by Swift, and two of those were on these problems. This reason concerns the word test and not the accuracy. Neither checkpoint had answered them, so they are neither wrong nor truncated in the tables below. Both checkpoints now answer them too, and the accuracy for all 30 problems follows.
+
 **Replay.** Both checkpoints are teacher-forced on the 156 answers to AIME 2026 and GPQA Diamond, which have 1,529,855 reasoning tokens. LiveCodeBench follows. The SHA-256 of the token ids is compared for every answer, so both checkpoints read the same text.
 
 **Control.** Base against base on the same token ids. The only difference is the prefill chunk size (`-ub`), 256 tokens per forward pass against 512. In exact arithmetic the difference would be 0. The control gives the noise floor of the inference numerics.
@@ -149,7 +151,7 @@ UkisAI reports 94.0% for base and 95.3% for Swift on AIME 2026, 87.1% and 87.2% 
 
 ## Earlier comparison at IQ3_XXS
 
-This part is older and uses other files. Both checkpoints are plain IQ3_XXS quantizations, and each has its own quantization error. Charts 1 to 7 cover 4 rollouts by Swift on AIME 2025, with 18,338 tokens. New charts will replace them when the control for the new answers is finished.
+This part is older and uses other files. Both checkpoints are plain IQ3_XXS quantizations, and each has its own quantization error. Charts 1 to 7 cover 4 rollouts by Swift on problems I-12 and II-12 of AIME 2025 and AIME 2026, with 18,338 tokens. New charts will replace them when the control for the new answers is finished.
 
 | Colour | Comparison | Isolates |
 |---|---|---|
