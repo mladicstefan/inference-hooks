@@ -14,7 +14,7 @@ The main comparison is base against Swift, in orange. Base against base, in grey
 |---|---|---|
 | Orange | Base against Swift, both IQ3_XXS | Fine-tuning update and quantization error together |
 | Grey, control | Base against base | Noise floor of the inference numerics |
-| Blue | Base against Swift, with the 100 changed tensors in BF16 | Fine-tuning update alone, so far only in chart 8 |
+| Blue | Base against Swift, with the 100 changed tensors in BF16 | Fine-tuning update alone, so far in chart 8 and in the section on suppressed words |
 
 The control does not involve Swift. Weights and token ids are the same in both runs. The only difference is the prefill chunk size (`-ub`), 256 tokens per forward pass against 512. In exact arithmetic the difference would be 0. An effect in orange counts only where it is above grey.
 
@@ -22,6 +22,7 @@ Intervals are 95% cluster bootstrap intervals over sequences. With 4 sequences t
 
 ## Results
 
+- **Suppressed words.** The fine-tuning update lowers words that open an alternative, such as "but", "or", "wait" and "maybe". It does not lower "check" and "verify". Details are in [Suppressed words](#suppressed-words).
 - **Weights.** 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical.
 - **Update size.** The update has a relative Frobenius norm of about 0.1%. At IQ3_XXS, the 80 quantized tensors differ by 2% to 12%, so quantization error dominates the weight diff.
 - **Residual stream.** The relative L2 distance of the final `resid_post` is 16%, against a noise floor of 9%.
@@ -29,6 +30,32 @@ Intervals are 95% cluster bootstrap intervals over sequences. With 4 sequences t
 - **Generation.** Under greedy decoding, all 16 prompts diverge after 2 to 56 generated tokens.
 
 Orange does not show how much of an effect comes from the fine-tuning update. The BF16 runs will show that.
+
+## Suppressed words
+
+![Mean change of the log-probability of 382 words, base against Swift on the left and the control on the right](docs/diff-words.png)
+
+Each dot is one word. The height is the mean change of its log-probability from base to Swift, over all CoT positions.
+
+| Words | Change minus that of the other words, nats | Control |
+|---|---|---|
+| 21 overthinking markers, black | -0.315 (-0.331 to -0.300) | +0.001 (-0.002 to +0.005) |
+| 12 of them that open an alternative | -0.404 (-0.423 to -0.385) | +0.001 (-0.003 to +0.006) |
+| "check", "verify", "double", orange | +0.033 (+0.021 to +0.043) | +0.003 (-0.004 to +0.009) |
+
+**Method.**
+
+1. The two checkpoints differ only in the 100 tensors that the fine-tuning changed, stored in BF16. All other tensors are byte-identical, so they have the same quantization error.
+2. Both are teacher-forced on the same 7 AIME rollouts by Swift, with 48,877 CoT tokens.
+3. At every CoT position, the log-probability in base is subtracted from the one in Swift, for the full vocabulary. The mean over positions is taken per rollout, then over rollouts.
+4. The chart shows the 382 words that have a probability above 1% in one of the checkpoints at least once in 5 or more rollouts. Upper case, lower case and a leading space are merged.
+5. The control compares base with base on 4 rollouts with 14,263 CoT tokens. No word changes by more than 0.06 nats there.
+
+**Reading.** The median of the other words is +0.30 nats, and "but" is at -0.47. A word is unlikely at most positions, so this metric mostly reflects low probabilities. The distance from the other words matters, not the sign.
+
+**The list is independent of this data.** The black dots are the words of [Lotfi et al.](https://arxiv.org/abs/2606.00206), who published 50 overthinking markers. All 21 that occur often enough lie below 355 of the 358 other words. UkisAI [describes the training](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B) as a penalty on high-entropy tokens that were linked to overthinking, without naming them.
+
+**Not tested yet.** The groups in the last two rows of the table were chosen after looking at these rollouts. They are now fixed for a test on new rollouts by both checkpoints, on AIME 2026, GPQA Diamond and LiveCodeBench. This section does not show that these words are the reason for Swift's shorter CoT.
 
 ## Charts
 
