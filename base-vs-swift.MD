@@ -99,6 +99,16 @@ Free-running generation of 512 tokens per prompt with greedy decoding. This run 
 - Charts 2 to 5 are computed from 64-bucket count sketches of the residual stream. The relative standard error of one norm is about 9%, and it averages out over tokens.
 - The BF16 tensors come from the files of unsloth for base and bartowski for Swift. The 20 tensors that are BF16 in the IQ3_XXS files are identical there.
 
+## Further research
+
+**On-policy rollouts for both models.** All rollouts here were sampled from Swift. Sample one rollout from base for each of the same 16 prompts, with the same sampling settings and the same limit of 8,192 tokens. Then teacher-force both checkpoints on this second set, together with the control, and report every metric separately for each set.
+
+- A difference that appears on both sets does not depend on which of the two models wrote the text.
+- A difference that appears on one set only depends on the author of the text.
+- Both sets are still AIME problems, so this does not test other domains.
+
+The estimated GPU time is 12 minutes for the rollouts with four sequences at once, and 13 minutes for the 32 replays without the control.
+
 ## Reproduce
 
 [`src/explore_diff.py`](src/explore_diff.py) draws the charts from the tables in `runs/base-swift/`. `interp/diff.py`, `interp/weights.py` and `interp/split.py` write the tables. The commands are in the [README](README.md#model-diffing).
