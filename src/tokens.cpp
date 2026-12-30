@@ -9,7 +9,8 @@
 
 void die(const std::string & s) {
     std::println(stderr, "error: {}", s);
-    std::exit(1);
+    std::fflush(nullptr);
+    std::_Exit(1); // the cleanup of std::exit would free memory that Cap::job still reads
 }
 
 std::vector<std::string> split(const std::string & s) {

@@ -52,7 +52,7 @@ std::vector<Head> make_heads(llama_context * ctx, std::span<const llama_token> t
         if (!(lg[i] = llama_get_logits_ith(ctx, i)))
             die("missing logits");
     std::vector<Head> heads(n);
-#pragma omp parallel for
+#pragma omp parallel for if (n > 1)
     for (int i = 0; i < n; i++) {
         const std::span x(lg[i], V);
         heads[i].token = toks[i];

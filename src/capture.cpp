@@ -182,10 +182,8 @@ static void add_tokens(llama_batch_ext * batch, int seq, llama_pos pos,
 // a new sampler for every token, so that a restored run draws the same tokens
 static llama_token sample(llama_context * ctx, int i, float temp, int seed) {
     const llama_sampler_ptr smpl(llama_sampler_chain_init(llama_sampler_chain_default_params()));
-    if (temp > 0)
-        llama_sampler_chain_add(smpl.get(), llama_sampler_init_temp(temp));
-    llama_sampler_chain_add(smpl.get(),
-                            temp > 0 ? llama_sampler_init_dist(seed) : llama_sampler_init_greedy());
+    llama_sampler_chain_add(smpl.get(), llama_sampler_init_temp(temp));
+    llama_sampler_chain_add(smpl.get(), llama_sampler_init_dist(seed));
     return llama_sampler_sample(smpl.get(), ctx, i);
 }
 
@@ -250,10 +248,8 @@ int main(int argc, char ** argv) {
             break;
         c.texts = now.size();
         c.n = n * now.size();
-        for (Tap & t : c.taps) {
+        for (Tap & t : c.taps)
             t.n = 0;
-            t.rows.clear();
-        }
         llama_batch_ext_clear(batch.get());
         std::vector<llama_token> toks;
         for (int i : now) {
@@ -283,7 +279,9 @@ int main(int argc, char ** argv) {
                 save_part(ctx.get(), dir, t.pos);
             if (t.pos < t.toks.size() || t.gen-- <= 0)
                 continue;
-            const llama_token next = sample(ctx.get(), (k + 1) * n - 1, a.temp, a.seed + t.pos);
+            const size_t last = (k + 1) * n - 1;
+            const llama_token next = a.temp > 0 ? sample(ctx.get(), last, a.temp, a.seed + t.pos)
+                                                : heads[last].top_id[0];
             if (!llama_vocab_is_eog(vocab, next))
                 append_token(t, next);
         }

@@ -4,12 +4,14 @@
 //   output.cpp  writes the .cap file
 //   state.cpp   saves the model's memory and puts it back
 #pragma once
+#include "ggml-cpp.h"
 #include "ggml.h"
 #include "llama.h"
 #include <array>
 #include <charconv>
 #include <cstdint>
 #include <format>
+#include <future>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -51,7 +53,10 @@ struct Cap {
     bool all = false;  // also tap every tensor in ALL, see taps.cpp
     bool first = true; // the first batch, which finds out what the model has
     std::vector<std::string> seen;
-    std::vector<uint8_t> raw;
+    // a second thread converts the large tensors while the GPU computes on: it reads raw[1], and
+    // the next tensor is copied to raw[0]
+    std::array<ggml_backend_buffer_ptr, 2> raw;
+    std::future<long> job;
     int n = 0, ub = 0;
     int texts = 1; // in the current batch, one after the other, each with the same number of tokens
     long n_inf = 0;

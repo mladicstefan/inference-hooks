@@ -34,60 +34,120 @@ void parse_names(Cap & c, const std::string & names) {
         die("no tensor names");
 }
 
-// A count sketch: every value is added to one of 64 sums, with a random sign. The choice depends
-// only on the value's place, so sketch(a) - sketch(b) = sketch(a - b), also between two files.
-// Lengths and dot products of sketches are right on average, a squared length is off by about 18%.
-// out[0] is the exact length.
-void sketch(std::span<const float> x, std::span<float> out) {
-    std::ranges::fill(out, 0.0f);
-    double sum = 0;
-    for (size_t j = 0; j < x.size(); j++) {
+// The place and the sign of a value depend only on j, so one vector instruction handles the values
+// j of N tokens. Each token's additions keep their order, so N does not change the result.
+template <size_t N> static void sketch_tokens(const float * x, size_t w, float * out) {
+    std::array<std::array<float, N>, SKETCH> sums{};
+    std::array<double, N> squares{};
+    for (size_t j = 0; j < w; j++) {
         uint64_t h = (j + 1) * 0x9E3779B97F4A7C15; // splitmix64
         h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9;
         h = (h ^ (h >> 27)) * 0x94D049BB133111EB;
         h ^= h >> 31;
-        out[1 + h % SKETCH] += h >> 63 ? -x[j] : x[j];
-        sum += double{x[j]} * x[j];
+        const float sign = 1 - 2 * static_cast<float>(h >> 63);
+        std::array<float, N> v;
+        for (size_t i = 0; i < N; i++)
+            v[i] = x[i * w + j];
+        auto & sum = sums[h % SKETCH];
+        for (size_t i = 0; i < N; i++)
+            sum[i] += sign * v[i];
+        for (size_t i = 0; i < N; i++)
+            squares[i] += double{v[i]} * v[i];
     }
-    out[0] = std::sqrt(sum);
+    for (size_t i = 0; i < N; i++) {
+        *out++ = std::sqrt(squares[i]);
+        for (const auto & sum : sums)
+            *out++ = sum[i];
+    }
+}
+
+// A count sketch: every value is added to one of 64 sums, with a random sign. The choice depends
+// only on the value's place, so sketch(a) - sketch(b) = sketch(a - b), also between two files.
+// Lengths and dot products of sketches are right on average, a squared length is off by about 18%.
+// Every token gets its exact length, then the 64 sums.
+void sketch(std::span<const float> x, std::span<float> out) {
+    constexpr size_t GROUP = 8;
+    const size_t n = out.size() / (1 + SKETCH), w = x.size() / n;
+    size_t i = 0;
+    for (; i + GROUP <= n; i += GROUP)
+        sketch_tokens<GROUP>(&x[i * w], w, &out[i * (1 + SKETCH)]);
+    for (; i < n; i++)
+        sketch_tokens<1>(&x[i * w], w, &out[i * (1 + SKETCH)]);
+}
+
+// Memory from the GPU's own backend makes this copy much faster.
+static const uint8_t * copy_to_host(ggml_backend_buffer_ptr & to, const ggml_tensor * t) {
+    const size_t size = ggml_nbytes(t);
+    if (!to || ggml_backend_buffer_get_size(to.get()) < size) {
+        const auto from = t->view_src ? t->view_src->buffer : t->buffer;
+        const auto device = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(from));
+        const auto fast = device ? ggml_backend_dev_host_buffer_type(device) : nullptr;
+        to.reset(
+            ggml_backend_buft_alloc_buffer(fast ? fast : ggml_backend_cpu_buffer_type(), size));
+        if (!to)
+            die("out of memory");
+    }
+    auto * const data = static_cast<uint8_t *>(ggml_backend_buffer_get_base(to.get()));
+    ggml_backend_tensor_get(t, data, 0, size);
+    return data;
+}
+
+// Writes the rows of a copied tensor to `out` and returns how many values overflowed float16.
+static long convert(const ggml_tensor & t, const uint8_t * data, bool as_sketch,
+                    std::span<char> out) {
+    std::span x(reinterpret_cast<const float *>(data), ggml_nelements(&t));
+    std::vector<float> f;
+    if (t.type != GGML_TYPE_F32 || !ggml_is_contiguous(&t)) {
+        f.resize(x.size());
+        const int64_t w = t.ne[0];
+        for (int64_t row = 0; row < ggml_nrows(&t); row++) {
+            const int64_t i1 = row % t.ne[1], i2 = row / t.ne[1] % t.ne[2],
+                          i3 = row / t.ne[1] / t.ne[2];
+            const uint8_t * from = data + i1 * t.nb[1] + i2 * t.nb[2] + i3 * t.nb[3];
+            float * to = &f[row * w];
+            if (t.type == GGML_TYPE_F32)
+                std::copy_n(reinterpret_cast<const float *>(from), w, to);
+            else if (t.type == GGML_TYPE_I32)
+                // exact in float16 up to 2048, enough for expert ids
+                std::copy_n(reinterpret_cast<const int32_t *>(from), w, to);
+            else
+                ggml_get_type_traits(t.type)->to_float(from, to, w);
+        }
+        x = f;
+    }
+    if (as_sketch) {
+        sketch(x, {reinterpret_cast<float *>(out.data()), out.size() / sizeof(float)});
+        return 0;
+    }
+    const std::span half(reinterpret_cast<ggml_fp16_t *>(out.data()), x.size());
+    ggml_fp32_to_fp16_row(x.data(), half.data(), half.size());
+    return std::ranges::count_if(half, [](ggml_fp16_t h) { return (h & 0x7c00) == 0x7c00; });
+}
+
+static void finish_job(Cap & c) {
+    if (c.job.valid())
+        c.n_inf += c.job.get();
 }
 
 static void append(Cap & c, Tap & tap, const ggml_tensor * t, int n) {
-    c.raw.resize(ggml_nbytes(t));
-    ggml_backend_tensor_get(t, c.raw.data(), 0, c.raw.size());
-    const int64_t w = t->ne[0], per = ggml_nrows(t) / n; // rows per token
-    tap.width = tap.sketch ? 1 + SKETCH : per * w;
-    const size_t first = tap.rows.size();
-    tap.rows.resize(first + n * tap.bytes());
-    long n_inf = 0;
-#pragma omp parallel for reduction(+ : n_inf)
-    for (int64_t i = 0; i < n; i++) {
-        std::vector<float> f(per * w);
-        for (int64_t r = 0; r < per; r++) {
-            const int64_t row = i * per + r;
-            const int64_t i1 = row % t->ne[1], i2 = row / t->ne[1] % t->ne[2],
-                          i3 = row / t->ne[1] / t->ne[2];
-            const uint8_t * x = c.raw.data() + i1 * t->nb[1] + i2 * t->nb[2] + i3 * t->nb[3];
-            float * to = &f[r * w];
-            if (t->type == GGML_TYPE_F32)
-                std::copy_n(reinterpret_cast<const float *>(x), w, to);
-            else if (t->type == GGML_TYPE_I32)
-                // exact in float16 up to 2048, enough for expert ids
-                std::copy_n(reinterpret_cast<const int32_t *>(x), w, to);
-            else
-                ggml_get_type_traits(t->type)->to_float(x, to, w);
-        }
-        char * out = &tap.rows[first + i * tap.bytes()];
-        if (tap.sketch) {
-            sketch(f, {reinterpret_cast<float *>(out), 1 + SKETCH});
-        } else {
-            const std::span half(reinterpret_cast<ggml_fp16_t *>(out), f.size());
-            ggml_fp32_to_fp16_row(f.data(), half.data(), half.size());
-            n_inf +=
-                std::ranges::count_if(half, [](ggml_fp16_t h) { return (h & 0x7c00) == 0x7c00; });
-        }
+    const int width = tap.sketch ? 1 + SKETCH : ggml_nelements(t) / n;
+    if (tap.width && tap.width != width)
+        die(tap.name + " does not have one row per token");
+    tap.width = width;
+    // room for the whole batch at once, so that the rows stay in place while a job writes them
+    tap.rows.resize(c.n * tap.bytes());
+    const auto out = std::span(tap.rows).subspan(tap.n * tap.bytes(), n * tap.bytes());
+    // a copy of *t, because the next pass of a split batch reuses the graph while the job runs
+    const auto work = [t = *t, data = copy_to_host(c.raw[0], t), as_sketch = tap.sketch, out] {
+        return convert(t, data, as_sketch, out);
+    };
+    if (ggml_nelements(t) < 1 << 16) { // less work than starting a thread
+        c.n_inf += work();
+        return;
     }
-    c.n_inf += n_inf;
+    finish_job(c);
+    c.job = std::async(std::launch::async, work);
+    std::swap(c.raw[0], c.raw[1]);
 }
 
 // "l_out-12" -> "l_out"
@@ -129,6 +189,7 @@ bool on_eval(ggml_tensor * t, bool ask, void * cap) {
 }
 
 void check_taps(Cap & c) {
+    finish_job(c);
     if (c.taps.empty())
         die("the model has none of the tensors that `all` saves");
     for (const Tap & t : c.taps) {
@@ -137,7 +198,7 @@ void check_taps(Cap & c) {
                 std::println(stderr, "{}", s);
             die("no tensor named " + t.name + ", the names above exist");
         }
-        if (t.n != c.n || t.rows.size() != c.n * t.bytes())
+        if (t.n != c.n)
             die(t.name + " does not have one row per token");
     }
     c.first = false;

@@ -155,6 +155,17 @@ int main() {
            std::format("sketch: lengths {:.6f}, dot products {:.6f}, worst difference {:.6f}",
                        length, dot, gap));
 
+    // several tokens at once take another path than one token
+    const int many = 11;
+    std::vector<float> x(many * d), together(many * (1 + SKETCH)), alone(together.size());
+    for (float & v : x)
+        v = normal(rng);
+    sketch(x, together);
+    for (int i = 0; i < many; i++)
+        sketch(std::span(x).subspan(i * d, d),
+               std::span(alone).subspan(i * (1 + SKETCH), 1 + SKETCH));
+    expect(together == alone, "sketch: the same numbers for one token and for several");
+
     std::vector<llama_token> toks(100);
     std::ranges::iota(toks, 0);
     toks.insert(toks.end(), toks.begin() + 20, toks.begin() + 20 + REPEAT);
