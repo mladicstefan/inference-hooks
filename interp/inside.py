@@ -1,4 +1,4 @@
-"""uv run src/inside.py loops.jsonl model.gguf TENSOR[,TENSOR...] [capture options]
+"""uv run interp/inside.py loops.jsonl model.gguf TENSOR[,TENSOR...] [capture options]
 
 Replays every answer that loops.py marked as a loop and compares the copies of the repeated block.
 """
@@ -9,7 +9,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-
 from loops import REPEATS, longest_run
 from read import load
 
@@ -59,9 +58,9 @@ def main():
     if len(sys.argv) < 4:
         sys.exit(__doc__)
     path, model, tensors, *options = sys.argv[1:]
-    capture = Path(__file__).with_name("capture")
+    capture = Path(__file__).parents[1] / "build/capture"
     if not capture.exists():
-        sys.exit("build capture first, with build.sh")
+        sys.exit("build capture first, see the README")
     rows = [r for r in map(json.loads, open(path)) if r["end"] == "loop"]
     print(f"{len(rows)} answers looped in {path}")
     for row in rows:

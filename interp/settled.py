@@ -1,8 +1,8 @@
 """Warns when a model keeps thinking although its answer has settled, or without getting to one.
 
-uv run src/settled.py URL -ask "question"
+uv run interp/settled.py URL -ask "question"
     warns while the model writes, needs a server with two slots (-np 2)
-uv run src/settled.py URL answers.jsonl out.jsonl
+uv run interp/settled.py URL answers.jsonl out.jsonl
     replays saved answers and saves every trial answer
 
 Every -every tokens it closes the thinking and lets the model write a trial answer on the side. The

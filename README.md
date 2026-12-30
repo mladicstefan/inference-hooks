@@ -46,24 +46,79 @@ All numbers are in [results.MD](results.MD).
 
 ## Run
 
-You need [uv](https://docs.astral.sh/uv/) and llama.cpp:
+You need [uv](https://docs.astral.sh/uv/), CMake 3.20, GCC 15 or newer, and llama.cpp:
 
 ```sh
 git clone --depth 1 --branch b13759 https://github.com/ggml-org/llama.cpp
 cmake -S llama.cpp -B llama.cpp/build -DCMAKE_BUILD_TYPE=Release
 cmake --build llama.cpp/build --target llama llama-server -j
-src/build.sh llama.cpp "$PWD/llama.cpp/build/bin"
+cmake -B build -DLLAMA_CPP="$PWD/llama.cpp" && cmake --build build -j
 ```
 
-```sh
-# warn while the model thinks
-llama.cpp/build/bin/llama-server -m model.gguf -np 2 -c 8192 --temp 0 --port 8080 &
-uv run src/settled.py http://localhost:8080 -ask "Grace weighs 125 pounds. Alex weighs 2 pounds less than 4 times what Grace weighs. What are their combined weights in pounds?" -every 128 -max 1400
+### Warn while the model thinks
 
-# save activations, ids.txt holds token ids such as [2, 90448, 6982]
-src/capture model.gguf ids.txt out.cap l_out-5,l_out-23
-uv run src/read.py out.cap
+```sh
+llama.cpp/build/bin/llama-server -m model.gguf -np 2 -c 8192 --temp 0 --port 8080 &
+uv run interp/settled.py http://localhost:8080 -ask "Grace weighs 125 pounds. Alex weighs 2 pounds less than 4 times what Grace weighs. What are their combined weights in pounds?" -every 128 -max 1400
+```
+
+### Save activations
+
+```sh
+# ids.txt holds token ids such as [2, 90448, 6982]
+build/capture model.gguf ids.txt out.cap l_out-5,l_out-23
+uv run interp/read.py out.cap   # writes out.parquet
+
+# Qwen4 has four residual streams and calls them l_last-5, 8,192 values per token for all four
+build/capture qwen4.gguf ids.txt out.cap l_last-5,l_last-23
+
+# several texts at once, each with its own file
+build/capture model.gguf a.txt,b.txt,c.txt,d.txt a.cap,b.cap,c.cap,d.cap all
 
 # then run the cells of src/explore.py to draw the charts
 uv sync --group notebook
 ```
+
+### Go back to any token
+
+```sh
+# -every 1024 also saves checkpoints to out.state, -n generates new tokens
+build/capture model.gguf ids.txt out.cap all -every 1024 -n 500
+
+# replay from token 700 and save other tensors, or generate 200 other tokens from there
+build/capture model.gguf out.state deep.cap l_out-23 -at 700
+build/capture model.gguf out.state other.cap all -at 700 -n 200 -temp 1
+
+# checks on your model that a restored state gives the same numbers, bit for bit
+uv run interp/test_restore.py model.gguf
+```
+
+### Compare two models
+
+An example with charts: [base Qwen4 against its fine-tune Swift](base-vs-swift.MD).
+
+```sh
+# the same token ids for both, one file per text
+for x in ids/*.txt; do
+    build/capture base.gguf $x base/$(basename $x .txt).cap all
+    build/capture new.gguf $x new/$(basename $x .txt).cap all
+done
+uv run interp/diff.py base.gguf new.gguf base new out   # activations, experts, KL divergence
+uv run interp/weights.py base.gguf new.gguf out/weights.parquet
+
+# where they first write a different token on their own: capture with -n first, without shared text
+uv run interp/split.py base.gguf live-base live-new out/splits.parquet
+```
+
+`all` saves these for every token, in about 30 KB for Qwen4 35B:
+
+| What | Tensors | Saved as |
+|---|---|---|
+| Residual stream after every attention and FFN block | `ffn_inp`, `l_out` (Qwen4: `hc_combine`, `l_last`) | exact length and a sketch of 64 numbers |
+| Experts of every token and their weights | `ffn_moe_topk`, `ffn_moe_weights` | in full |
+| How much linear attention keeps and writes, per head | `gate`, `beta_sigmoid` | in full |
+| Last hidden state, which gives all logits | `result_norm` | in full |
+
+For linear probes and SAEs, name the layer (`l_out-20`, or `l_last-20` for Qwen4) to save the full vectors. Train and test on replayed tokens of the same file, because generated tokens give slightly different activations.
+
+A sketch adds every value to one of 64 sums with a random sign. The difference of two sketches is the sketch of the difference, so two files can be compared without the full vectors, which would take 1.6 MB per token. One length from a sketch is off by about 9%, a mean over many tokens is not.

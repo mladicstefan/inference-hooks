@@ -1,10 +1,17 @@
 [project]
 name = "inference-hooks"
 version = "0.1.0"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
+    "gguf>=0.19.0",
+    "jax>=0.12.2",
     "numpy>=2.4.6",
     "polars>=2.2.0",
+]
+
+[project.optional-dependencies]
+gpu = [
+    "jax[cuda13]>=0.12.2",
 ]
 
 [dependency-groups]

@@ -5,6 +5,7 @@
 # token.
 
 # %%
+import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -13,6 +14,7 @@ import polars as pl
 from matplotlib.colors import ListedColormap
 from matplotlib.patches import Patch
 
+sys.path.insert(0, "../interp")
 from settled import settled, warning
 
 RUNS = {p.parent.name: p.parent for p in sorted(Path("../runs").glob("*/answers.parquet"))}
@@ -284,7 +286,7 @@ files = (
 )
 if files:
     df = pl.read_parquet(files[0])
-    tap = next(c for c in df.columns if c not in ("token", "top_id", "top_lp"))
+    tap = next(c for c in df.columns if c not in ("position", "token", "top_id", "top_lp"))
     lp = df["top_lp"].to_numpy()
     entropy = -(np.exp(lp) * lp).sum(1)
     size = max(1, len(df) // 128)

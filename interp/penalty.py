@@ -1,10 +1,10 @@
 """Makes the words that reopen the reasoning less likely, but only after the first warning.
 
-uv run src/penalty.py URL answers.jsonl out.jsonl
+uv run interp/penalty.py URL answers.jsonl out.jsonl
     continues every answer from its first warning
-uv run src/penalty.py URL answers.jsonl out.jsonl -always
+uv run interp/penalty.py URL answers.jsonl out.jsonl -always
     writes every answer again, with the penalty from the first token
-uv run src/penalty.py URL answers.jsonl out.jsonl -by 0
+uv run interp/penalty.py URL answers.jsonl out.jsonl -by 0
     the control: continues from the same points without a penalty
 
 answers.jsonl is the output of settled.py, with "gold". An answer without a warning stays as it is.

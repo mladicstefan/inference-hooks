@@ -1,5 +1,4 @@
 import numpy as np
-
 from inside import signals, similarity, token_loop
 
 ids = np.r_[np.arange(100, 150), np.tile(np.arange(10), 5), 7]

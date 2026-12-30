@@ -1,7 +1,8 @@
-capture
+build/
 .venv/
 *.parquet
 *.cap
+*.state/
 llama.cpp
 *.jsonl
 __pycache__/
