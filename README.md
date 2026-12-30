@@ -29,7 +29,7 @@ Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of the
 
 - The control for these answers is not finished.
 - Nothing here shows that the lowered words cause the shorter reasoning.
-- Of 128 problems, Swift has 102 correct, 23 wrong and 3 truncated. Base has 112 correct, 13 wrong and 3 truncated. With one answer per problem, this cannot tell whether Swift is less accurate.
+- Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it.
 - The word test covers math and science. Code follows.
 - The weights are mostly quantized to about 3 bits.
 

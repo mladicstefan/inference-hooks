@@ -4,9 +4,9 @@ Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpo
 
 The runs are not finished. This page gets an update after each step.
 
-| Step | State on 2026-12-31, 00:40 |
+| Step | State on 2026-12-31, 00:55 |
 |---|---|
-| Answers of both checkpoints to 128 problems of AIME 2026, GPQA Diamond and LiveCodeBench | Done |
+| Answers of both checkpoints to 130 problems of AIME 2026, GPQA Diamond and LiveCodeBench | Done |
 | Replay of the 156 answers to AIME 2026 and GPQA Diamond through both checkpoints | Done |
 | Control for the replay | Not finished |
 | Replay of the 100 answers to LiveCodeBench | Not finished |
@@ -16,7 +16,7 @@ The runs are not finished. This page gets an update after each step.
 
 - **Suppressed words.** On the same text, the fine-tuning update lowers words that open an alternative, such as "but", "or", "wait" and "maybe". It does not lower "check" and "verify". This was a prediction from older data. The drop shows in all 76 problems where these words are likely.
 - **Own answers.** Swift writes fewer hesitation words per 1,000 reasoning tokens on all three benchmarks. Its mean reasoning length is 54% lower on GPQA Diamond, although 13 of the 50 answers are longer. On AIME 2026 and LiveCodeBench the sample is too small to show a difference in length.
-- **Accuracy.** Of 128 problems, Swift has 102 correct, 23 wrong and 3 truncated. Base has 112 correct, 13 wrong and 3 truncated. Swift is behind on all three benchmarks. None of the differences is significant, so the sample is too small to tell whether Swift is less accurate.
+- **Accuracy.** Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. Swift is behind on all three benchmarks, and no single benchmark shows a significant difference. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it.
 - **Weights.** 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical.
 
 These results do not show that the suppressed words are the reason for the shorter reasoning.
@@ -25,9 +25,9 @@ These results do not show that the suppressed words are the reason for the short
 
 **Checkpoints.** Both start from ISTA-DASLab's IQ3_XXS quantization of base. The 100 tensors that the fine-tuning changed are stored in BF16, once from base and once from Swift. All other tensors are byte-identical, so the fine-tuning update is the only difference.
 
-**Answers.** 28 problems of AIME 2026, without I-12 and II-12, 50 random problems of GPQA Diamond and 50 random problems of LiveCodeBench. Each checkpoint answers each problem once, with reasoning effort xhigh, temperature 1, top-p 0.95, top-k 20 and at most 131,072 tokens.
+**Answers.** All 30 problems of AIME 2026, 50 random problems of GPQA Diamond and 50 random problems of LiveCodeBench. Each checkpoint answers each problem once, with reasoning effort xhigh, temperature 1, top-p 0.95, top-k 20 and at most 131,072 tokens.
 
-**Left out.** I-12 and II-12 were excluded before the first new answer. The four hesitation words had been chosen on older rollouts by Swift, and two of those were on these problems. This reason concerns the word test and not the accuracy. Neither checkpoint had answered them, so they are neither wrong nor truncated in the tables below. Both checkpoints now answer them too, and the accuracy for all 30 problems follows.
+**Left out.** I-12 and II-12 were excluded before the first new answer. The four hesitation words had been chosen on older rollouts by Swift, and two of those were on these problems. This reason concerns the word test and not the accuracy. Both checkpoints therefore answered these two problems later, after the results of the other 28 were known. They count for the accuracy, which covers all 30 problems. The word test, the hesitation words and the reasoning length cover the other 28.
 
 **Replay.** Both checkpoints are teacher-forced on the 156 answers to AIME 2026 and GPQA Diamond, which have 1,529,855 reasoning tokens. LiveCodeBench follows. The SHA-256 of the token ids is compared for every answer, so both checkpoints read the same text.
 
@@ -116,27 +116,27 @@ An answer is wrong if the checkpoint finished it and the result is not correct. 
 
 | | Checkpoint | Correct | Wrong | Truncated |
 |---|---|---|---|---|
-| AIME 2026, 28 problems | Base | 28 | 0 | 0 |
-| | Swift | 24 | 3 | 1 |
+| AIME 2026, 30 problems | Base | 30 | 0 | 0 |
+| | Swift | 25 | 4 | 1 |
 | GPQA Diamond, 50 problems | Base | 46 | 3 | 1 |
 | | Swift | 45 | 5 | 0 |
 | LiveCodeBench, 50 problems | Base | 38 | 10 | 2 |
 | | Swift | 33 | 15 | 2 |
-| All, 128 problems | Base | 112 | 13 | 3 |
-| | Swift | 102 | 23 | 3 |
+| All, 130 problems | Base | 114 | 13 | 3 |
+| | Swift | 103 | 24 | 3 |
 
 Both checkpoints have 3 truncated answers. The gap between them comes from wrong answers.
 
 | | Only base correct | Only Swift correct | Exact p |
 |---|---|---|---|
-| AIME 2026 | 4 | 0 | 0.125 |
+| AIME 2026 | 5 | 0 | 0.063 |
 | GPQA Diamond | 3 | 2 | 1.0 |
 | LiveCodeBench | 10 | 5 | 0.30 |
-| All, not planned | 17 | 7 | 0.064 |
+| All, not planned | 18 | 7 | 0.043 |
 
 | | Base | Swift |
 |---|---|---|
-| AIME 2026, wrong | none | I-03, II-06, II-15 |
+| AIME 2026, wrong | none | I-03, II-06, II-12, II-15 |
 | AIME 2026, truncated | none | I-15 |
 | GPQA Diamond, wrong | 010, 079, 113 | 079, 085, 102, 113, 130 |
 | GPQA Diamond, truncated | 090 | none |
@@ -145,7 +145,9 @@ Both checkpoints have 3 truncated answers. The gap between them comes from wrong
 
 GPQA Diamond numbers are the rows of `gpqa_diamond.csv`, counted from 0.
 
-**Errors of the LiveCodeBench tests.** Every rejected program was run again and checked. In abc397_d the test data has a wrong expected output, and both programs are right. In arc191_c several outputs are valid, but the tests accept only one. Swift's program is right there, and the one by base is too slow. The tables above do not include these corrections. With them, base has 39 correct and 9 wrong answers and Swift has 35 and 13, and the pooled numbers are 17 and 8 (exact p = 0.11).
+**The two added problems.** On I-12 both checkpoints are correct. On II-12 base is correct and Swift is wrong. Without these two, AIME 2026 is 28 against 24 of 28 (exact p = 0.125), and the pooled numbers are 17 and 7 (exact p = 0.064).
+
+**Errors of the LiveCodeBench tests.** Every rejected program was run again and checked. In abc397_d the test data has a wrong expected output, and both programs are right. In arc191_c several outputs are valid, but the tests accept only one. Swift's program is right there, and the one by base is too slow. The tables above do not include these corrections. With them, base has 39 correct and 9 wrong answers and Swift has 35 and 13, and the pooled numbers are 18 and 8 (exact p = 0.076).
 
 UkisAI reports 94.0% for base and 95.3% for Swift on AIME 2026, 87.1% and 87.2% on GPQA Diamond, and 65.0% and 72.2% on LiveCodeBench. Those are means over three to five seeds with other token limits, on the full weights. The sample here points the other way, but it has one answer per problem and weights of about 3 bits.
 
