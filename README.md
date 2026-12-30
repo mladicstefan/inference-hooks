@@ -118,6 +118,7 @@ for x in ids/*.txt; do
 done
 uv run interp/diff.py base.gguf new.gguf base new out                 # activations, routing, KL
 uv run interp/weights.py base.gguf new.gguf out/weights.parquet       # weight diff
+# with an NVIDIA GPU: uv run --extra gpu interp/weights.py ...
 
 # first divergent token under greedy decoding, from free-running captures made with -n
 uv run interp/split.py base.gguf live-base live-new out/splits.parquet

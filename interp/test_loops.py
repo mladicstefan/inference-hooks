@@ -26,6 +26,9 @@ assert find_loop(prose + block * 3) is None, "three times is not a loop"
 assert find_loop(prose + "142857" * 100) == (len(prose), 6)
 start, period = find_loop(prose + block * 4 + "Done.")
 assert period == len(block) and len(prose) - 2 <= start <= len(prose)
+for start in range(1000, 1200, 7):
+    found = find_loop(prose[:start] + block * 4)
+    assert found and found[1] == len(block), "exactly four times, starting anywhere"
 long = prose[1000:4000]
 assert find_loop(prose + long * 4)[1] == len(long), "a block of 3,000 characters"
 for task in TASKS:

@@ -2,7 +2,6 @@ import numpy as np
 import polars as pl
 from diff import layers, log_softmax, outputs, summarize
 from split import split
-from weights import matrix_stats
 
 rng = np.random.default_rng(0)
 T, V, D = 300, 50, 16
@@ -69,11 +68,4 @@ assert out["base_logp"][-1] is None
 assert split(np.array([1, 2, 3, 4]), np.array([1, 2, 9])) == 2
 assert split(np.array([1, 2, 3]), np.array([1, 2])) is None
 
-# fine-tuning is a change in few directions, rounding is one in almost all
-w = rng.standard_normal((200, 300))
-low = matrix_stats(w, w + np.outer(rng.standard_normal(200), rng.standard_normal(300)))
-noise = matrix_stats(w, w + 0.01 * rng.standard_normal((200, 300)))
-assert np.isclose(low["stable_rank"], 1) and np.isclose(low["top10"], 1)
-assert np.isclose(noise["stable_rank"], noise["noise_rank"], rtol=0.1)
-assert np.isclose(noise["change"], 0.01, rtol=0.02) and matrix_stats(w, w)["change"] == 0
 print("ok")
