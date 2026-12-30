@@ -21,7 +21,7 @@ Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of the
 
 ![Mean change of the log-probability of 1,162 words from base to Swift](docs/diff-words.png)
 
-**Swift writes fewer hesitation words in its own answers.** It writes 7.6 per 1,000 reasoning tokens on AIME 2026, against 10.7 in base. On GPQA Diamond it is 11.1 against 13.4. The mean reasoning length on GPQA Diamond is 54% lower (27% to 73%), although 13 of the 50 answers are longer. On AIME 2026 the sample is too small to show a difference in length.
+**Swift writes fewer hesitation words in its own answers.** It writes 7.6 per 1,000 reasoning tokens on AIME 2026, against 10.7 in base. On GPQA Diamond it is 11.1 against 13.4, and on LiveCodeBench 5.7 against 8.6. The mean reasoning length on GPQA Diamond is 54% lower (27% to 73%), although 13 of the 50 answers are longer. On AIME 2026 and LiveCodeBench the sample is too small to show a difference in length.
 
 ![Reasoning tokens and hesitation words per problem, base against Swift](docs/diff-own.png)
 
@@ -29,8 +29,9 @@ Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of the
 
 - The control for these answers is not finished.
 - Nothing here shows that the lowered words cause the shorter reasoning.
-- Swift solves 24 of 28 AIME problems and base solves 28 (exact p = 0.125). With one answer per problem, this cannot tell whether Swift is less accurate.
-- The answers cover math and science, on weights that are mostly quantized to about 3 bits.
+- Swift solves 102 of 128 problems and base solves 112. With one answer per problem, this cannot tell whether Swift is less accurate.
+- The word test covers math and science. Code follows.
+- The weights are mostly quantized to about 3 bits.
 
 ### Overthinking in Swift at IQ2_S and IQ3_XXS
 

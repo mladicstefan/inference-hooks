@@ -4,19 +4,19 @@ Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpo
 
 The runs are not finished. This page gets an update after each step.
 
-| Step | State on 2026-12-30 |
+| Step | State on 2026-12-31, 00:40 |
 |---|---|
-| Answers of both checkpoints to 78 problems of AIME 2026 and GPQA Diamond | Done |
-| Replay of these 156 answers through both checkpoints | Done |
+| Answers of both checkpoints to 128 problems of AIME 2026, GPQA Diamond and LiveCodeBench | Done |
+| Replay of the 156 answers to AIME 2026 and GPQA Diamond through both checkpoints | Done |
 | Control for the replay | Not finished |
-| 50 problems of LiveCodeBench, answers and replay | Not finished |
+| Replay of the 100 answers to LiveCodeBench | Not finished |
 | Activation charts for the new answers | Not started, the charts below are from an [earlier comparison](#earlier-comparison-at-iq3_xxs) |
 
 ## Results so far
 
 - **Suppressed words.** On the same text, the fine-tuning update lowers words that open an alternative, such as "but", "or", "wait" and "maybe". It does not lower "check" and "verify". This was a prediction from older data. The drop shows in all 76 problems where these words are likely.
-- **Own answers.** Swift writes fewer hesitation words per 1,000 reasoning tokens on both benchmarks. Its mean reasoning length is 54% lower on GPQA Diamond, although 13 of the 50 answers are longer. On AIME 2026 the sample is too small to show a difference in length.
-- **Accuracy.** Swift solves 24 of 28 AIME problems and base solves 28. On GPQA Diamond it is 45 against 46 of 50. The sample is too small to tell whether Swift is less accurate.
+- **Own answers.** Swift writes fewer hesitation words per 1,000 reasoning tokens on all three benchmarks. Its mean reasoning length is 54% lower on GPQA Diamond, although 13 of the 50 answers are longer. On AIME 2026 and LiveCodeBench the sample is too small to show a difference in length.
+- **Accuracy.** Swift solves fewer problems than base on all three benchmarks, 102 against 112 of 128 in total. None of the differences is significant, so the sample is too small to tell whether Swift is less accurate.
 - **Weights.** 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical.
 
 These results do not show that the suppressed words are the reason for the shorter reasoning.
@@ -25,9 +25,9 @@ These results do not show that the suppressed words are the reason for the short
 
 **Checkpoints.** Both start from ISTA-DASLab's IQ3_XXS quantization of base. The 100 tensors that the fine-tuning changed are stored in BF16, once from base and once from Swift. All other tensors are byte-identical, so the fine-tuning update is the only difference.
 
-**Answers.** 28 problems of AIME 2026, without I-12 and II-12, and 50 random problems of GPQA Diamond. Each checkpoint answers each problem once, with reasoning effort xhigh, temperature 1, top-p 0.95, top-k 20 and at most 131,072 tokens.
+**Answers.** 28 problems of AIME 2026, without I-12 and II-12, 50 random problems of GPQA Diamond and 50 random problems of LiveCodeBench. Each checkpoint answers each problem once, with reasoning effort xhigh, temperature 1, top-p 0.95, top-k 20 and at most 131,072 tokens.
 
-**Replay.** Both checkpoints are teacher-forced on all 156 answers, which have 1,529,855 reasoning tokens. The SHA-256 of the token ids is compared for every answer, so both checkpoints read the same text.
+**Replay.** Both checkpoints are teacher-forced on the 156 answers to AIME 2026 and GPQA Diamond, which have 1,529,855 reasoning tokens. LiveCodeBench follows. The SHA-256 of the token ids is compared for every answer, so both checkpoints read the same text.
 
 **Control.** Base against base on the same token ids. The only difference is the prefill chunk size (`-ub`), 256 tokens per forward pass against 512. In exact arithmetic the difference would be 0. The control gives the noise floor of the inference numerics.
 
@@ -99,10 +99,14 @@ Each dot is one problem. Below the diagonal, Swift has the lower value. The lege
 |---|---|---|---|
 | Hesitation words per 1,000 reasoning tokens, AIME 2026 | 10.67 | 7.55 | -3.11 (-5.33 to -0.96) |
 | Hesitation words per 1,000 reasoning tokens, GPQA Diamond | 13.43 | 11.10 | -2.33 (-4.35 to -0.32) |
+| Hesitation words per 1,000 reasoning tokens, LiveCodeBench | 8.59 | 5.73 | -2.87 (-4.90 to -1.02) |
 | Reasoning tokens, AIME 2026 | 15,244 | 14,334 | -910 (-5,856 to +4,229) |
 | Reasoning tokens, GPQA Diamond | 9,593 | 4,437 | -5,156 (-10,644 to -1,575) |
+| Reasoning tokens, LiveCodeBench | 24,109 | 19,190 | -4,919 (-11,493 to +1,341) |
 
-Hesitation words are "but", "wait", "hmm" and "actually". Swift's reasoning is shorter in 19 of 28 AIME problems and in 37 of 50 GPQA problems. It is longer in the other 9 and 13. Single GPQA problems go from 86% fewer tokens to 28.5 times as many. A few very long answers dominate the means. The medians fall from 3,444 to 2,289 tokens on AIME and from 1,105 to 770 on GPQA Diamond.
+Hesitation words are "but", "wait", "hmm" and "actually". Swift's reasoning is shorter in 19 of 28 AIME problems, 37 of 50 GPQA problems and 29 of 50 LiveCodeBench problems. It is longer in 9, 13 and 15. Single GPQA problems go from 86% fewer tokens to 28.5 times as many. A few very long answers dominate the means. The medians fall from 3,444 to 2,289 tokens on AIME, from 1,105 to 770 on GPQA Diamond and from 4,710 to 4,576 on LiveCodeBench.
+
+**Lost answers.** llama-server ran out of GPU memory while base answered LiveCodeBench, and three unfinished answers were lost. They were generated again from the start. This favours short answers. In arc192_a the lost answer had 43,858 tokens and the new one has 15,379 reasoning tokens. The table and the chart use 43,858 for it, as a lower bound. With the new answer, the difference is -4,349 (-11,308 to +2,637).
 
 ## Accuracy
 
@@ -110,10 +114,15 @@ Hesitation words are "but", "wait", "hmm" and "actually". Swift's reasoning is s
 |---|---|---|---|---|---|
 | AIME 2026 | 28 of 28 | 24 of 28 | 4 | 0 | 0.125 |
 | GPQA Diamond | 46 of 50 | 45 of 50 | 3 | 2 | 1.0 |
+| LiveCodeBench | 38 of 50 | 33 of 50 | 10 | 5 | 0.30 |
 
-One AIME answer by Swift and one GPQA answer by base reached the token limit. Both count as wrong.
+Over all 128 problems, only base is correct in 17 and only Swift in 7 (exact p = 0.064). This pooled test was not planned.
 
-UkisAI reports 94.0% for base and 95.3% for Swift on AIME 2026, and 87.1% and 87.2% on GPQA Diamond. Those are means over five seeds, with a limit of 250,000 tokens on AIME. The sample here points the other way on AIME, but one answer per problem is not enough to decide it.
+Answers that reached the token limit count as wrong. These are one AIME answer by Swift, one GPQA answer by base, and two LiveCodeBench answers by each.
+
+**Errors of the LiveCodeBench tests.** Every rejected program was run again and checked. In abc397_d the test data has a wrong expected output, and both programs are right. In arc191_c several outputs are valid, but the tests accept only one. Swift's program is right there, and the one by base is too slow. With these corrections it is 39 against 35, and the pooled numbers are 17 and 8 (exact p = 0.11).
+
+UkisAI reports 94.0% for base and 95.3% for Swift on AIME 2026, 87.1% and 87.2% on GPQA Diamond, and 65.0% and 72.2% on LiveCodeBench. Those are means over three to five seeds with other token limits, on the full weights. The sample here points the other way, but it has one answer per problem and weights of about 3 bits.
 
 ## Earlier comparison at IQ3_XXS
 
@@ -198,7 +207,7 @@ New answers:
 - The control is not finished for these answers. On 4 of the older rollouts, it moved no word group by more than 0.003 nats.
 - The word test shows what the update does to the next-token distribution. It does not show that these words cause the shorter reasoning, or that Swift reasons better.
 - There is one answer per problem and checkpoint, so a single long answer has a large effect on the means.
-- The answers cover math and science. Code is not finished.
+- The word test covers math and science. The answers to LiveCodeBench are not replayed yet.
 - Outside the 100 BF16 tensors, the weights are quantized to about 3 bits. Full precision may behave differently.
 
 Earlier comparison:
