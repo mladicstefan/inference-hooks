@@ -17,9 +17,9 @@ All outputs are Parquet. SAEs, activation steering, directional ablation and wei
 
 Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical. The update has a relative Frobenius norm of about 0.1% and a median stable rank of 21. In the 80 changed tensors that IQ3_XXS quantizes, the difference between the two files is 17 to 122 times larger than the update, because each file has its own quantization error. The runs are not finished. All figures, methods and limitations are in [base-vs-swift.MD](base-vs-swift.MD).
 
-**The update lowers words that open an alternative.** Both checkpoints were teacher-forced on the same 156 answers to 78 problems of AIME 2026 and GPQA Diamond. The log-probability of 12 words such as "but", "or", "wait" and "maybe" falls by 0.48 nats (0.47 to 0.50) relative to the other words. In the control, base against base, it falls by 0.004 (-0.002 to 0.012). "Check" and "verify" do not fall. This was a prediction from older data, written down before the first new replay.
+**The update lowers words that open an alternative.** Both checkpoints were teacher-forced on the same 256 answers to 128 problems of AIME 2026, GPQA Diamond and LiveCodeBench. The log-probability of 12 words such as "but", "or", "wait" and "maybe" falls by 0.49 nats (0.47 to 0.50) relative to the other words. The drop has about the same size on all three benchmarks. In the control, base against base, it falls by 0.004 (-0.002 to 0.012). "Check" and "verify" do not fall. This was a prediction from older data, written down before the first new replay.
 
-![Mean change of the log-probability of 1,162 words from base to Swift](docs/diff-words.png)
+![Mean change of the log-probability of 1,578 words from base to Swift](docs/diff-words.png)
 
 **Swift writes fewer hesitation words in its own answers.** It writes 7.6 per 1,000 reasoning tokens on AIME 2026, against 10.7 in base. On GPQA Diamond it is 11.1 against 13.4, and on LiveCodeBench 5.7 against 8.6. The mean reasoning length on GPQA Diamond is 54% lower (27% to 73%), although 13 of the 50 answers are longer. On AIME 2026 and LiveCodeBench the sample is too small to show a difference in length.
 
@@ -27,11 +27,11 @@ Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of the
 
 **What this does not show.**
 
-- The control covers 26 of the 78 problems so far, drawn at random.
+- The control covers 26 of the 128 problems so far, and none of LiveCodeBench.
 - The overall change is small. The mean KL divergence in the reasoning is 1.5 times that of the control.
 - Nothing here shows that the lowered words cause the shorter reasoning.
 - Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it.
-- The word test covers math and science. Code follows.
+- The word test covers math, science and competitive programming. It does not cover agentic tasks or everyday chat.
 - The weights are mostly quantized to about 3 bits.
 
 ### Overthinking in Swift at IQ2_S and IQ3_XXS
