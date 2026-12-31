@@ -34,8 +34,9 @@ These results describe the next-token distribution on given text. They do not sh
 | `</think>`, summed probability | +24% (+19 to +31) | +27% (+21 to +34) | -3 points (-7 to +2) |
 | KL divergence in the reasoning, ratio to the control | 1.53 (1.50 to 1.58) | 1.55 (1.52 to 1.59) | -0.02 (-0.04 to 0.00) |
 | Shared direction at the last layer | 2.10% (2.06 to 2.14) | 2.14% (2.10 to 2.18) | -0.04 points (-0.09 to +0.01) |
+| KL above the control removed by one fixed shift for the 12 words and `</think>` | 29% (27 to 30) | 30% (28 to 31) | -1.0 points (-2.0 to -0.2) |
 
-The drop of the 12 words is 2% smaller at 8 bits, and this interval does not contain 0. The other four rows show no difference. The 3-bit values differ from the first comparison because that one also covers LiveCodeBench.
+At 8 bits the drop of the 12 words is 2% smaller, and the fixed shift removes 1 point less. These two intervals do not contain 0. The other four rows show no difference. The 3-bit values differ from the first comparison because that one also covers LiveCodeBench.
 
 The effect of the fine-tuning on this text therefore does not come from the 3-bit weights. The 100 changed tensors are in BF16 at both precisions, so this comparison only tests the precision of the other tensors.
 
