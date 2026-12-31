@@ -11,6 +11,7 @@ The answers, the replay and the control are finished for all problems. One run i
 - **Size of the change.** The mean KL divergence in the reasoning is only 1.6 times that of the control, and the distance between the residual streams only 1.1 times. The fine-tuning update is small. The word shift stands out because it always has the same direction.
 - **Constant bias.** One fixed logit shift for 12 words and `</think>`, fitted on half of the problems, removes 33% (31% to 34%) of the KL divergence above the control on the other half. A shift for every token of the vocabulary removes 37%. The rest of the change depends on the context.
 - **Own answers.** Swift writes fewer hesitation words per 1,000 reasoning tokens on all three benchmarks. Its mean reasoning length is 54% lower on GPQA Diamond, although 13 of the 50 answers are longer. On AIME 2026 and LiveCodeBench the sample is too small to show a difference in length.
+- **Planted errors.** Swift corrects a wrong digit in the reasoning about as often as base, 75% against 71%, a difference of +3.6 points (-1.2 to +9.1). It does so with 27% fewer of the 12 words on the same texts without an error.
 - **Accuracy.** Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. Swift is behind on all three benchmarks, and no single benchmark shows a significant difference. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it.
 - **Weights.** 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical.
 
@@ -202,6 +203,24 @@ Hesitation words are "but", "wait", "hmm" and "actually". Swift's reasoning is s
 
 **Lost answers.** llama-server ran out of GPU memory while base answered LiveCodeBench, and three unfinished answers were lost. They were generated again from the start. This favours short answers. In arc192_a the lost answer had 43,858 tokens and the new one has 15,379 reasoning tokens. The table and the chart use 43,858 for it, as a lower bound. With the new answer, the difference is -4,349 (-11,308 to +2,637).
 
+## Planted errors
+
+![Share of planted errors that each checkpoint corrects, and the 12 words per 1,000 tokens](docs/diff-plant.png)
+
+This test asks whether Swift loses useful doubt together with the 12 words. It takes correct answers and changes one digit of an intermediate result in the reasoning, for example 243 to 283. The text is cut right after the wrong number, and both checkpoints continue it 8 times, with up to 1,024 tokens. The control text has the right number and is continued 4 times. There are 35 planted errors in 26 problems, 29 from AIME 2026 and 6 from GPQA Diamond. Each dot is one problem, and larger dots are several problems with the same values.
+
+| Mean over 26 problems | Base | Swift | Difference |
+|---|---|---|---|
+| Planted errors corrected | 71.2% | 74.8% | +3.6 points (-1.2 to +9.1) |
+| The 12 words per 1,000 tokens, right number | 16.8 | 12.2 | -4.6 (-7.0 to -2.6) |
+| The 12 words per 1,000 tokens, wrong number | 15.6 | 12.3 | -3.3 (-5.0 to -1.8) |
+
+**Reading.** Swift corrects the planted errors about as often as base and uses 27% fewer of the 12 words on the texts without an error. A loss of more than about 1 point is unlikely for this kind of error. By the reading that was fixed before the run, the doubt became more selective. The 12 words do not become more frequent after a wrong number in either checkpoint, so they are not a good measure of error detection.
+
+**Scoring.** An error counts as corrected if the continuation gives the right value for the same quantity. A script finds the right number in 412 of 560 continuations. The places were then read without the name of the checkpoint, and 402 count as corrected. Counting all 412 gives +3.4 points. An AI model did the reading, and no person has checked it.
+
+**Limits.** All planted errors are wrong digits right after a calculation, which are easy to recompute. The test does not cover wrong ideas or wrong assumptions, and Swift makes more mistakes than base in its own answers. The errors were placed only where the wrong number is used again later. 24 of the 35 texts were written by base.
+
 ## Accuracy
 
 An answer is wrong if the checkpoint finished it and the result is not correct. It is truncated if it reached the limit of 131,072 tokens. All truncated answers were still in the reasoning, so they have no result.
@@ -256,11 +275,11 @@ The BF16 tensors come from the files of unsloth for base and bartowski for Swift
 
 ## Further research
 
-1. **Planted errors.** Change one intermediate result in a correct answer, and measure how often each checkpoint corrects it.
+1. **Wrong ideas.** Plant a wrong assumption or a wrong approach instead of a wrong digit.
 2. **Lowered words.** Lower the 12 words in base with the fitted shift as a logit bias. This tests whether they are enough to make the reasoning shorter.
 
 ## Reproduce
 
 `interp/bench.py` and `interp/score.py` write and score the answers. `interp/diff.py`, `interp/where.py`, `interp/weights.py` and `interp/split.py` write the other tables. The commands are in the [README](README.md#model-diffing).
 
-[`src/explore_diff.py`](src/explore_diff.py) draws all charts. The tables per token are not in the repository, because they contain the questions of GPQA Diamond. The script for the table of `</think>` by probability is not in the repository either. The first comparison, on 4 rollouts and with two IQ3_XXS files, is in the [history of this page](https://github.com/mladicstefan/inference-hooks/blob/0032213/base-vs-swift.MD#earlier-comparison-at-iq3_xxs).
+[`src/explore_diff.py`](src/explore_diff.py) draws all charts. The tables per token are not in the repository, because they contain the questions of GPQA Diamond. The scripts for the planted errors and for the table of `</think>` by probability are not in the repository either. The first comparison, on 4 rollouts and with two IQ3_XXS files, is in the [history of this page](https://github.com/mladicstefan/inference-hooks/blob/0032213/base-vs-swift.MD#earlier-comparison-at-iq3_xxs).

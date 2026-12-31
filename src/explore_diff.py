@@ -654,6 +654,48 @@ axes[1].legend(loc="upper left", fontsize=8.5)
 plt.show()
 
 # %% [markdown]
+# ## Planted errors
+# One intermediate result in a correct answer is replaced by a wrong one, and both checkpoints continue
+# the text. `corrected`: the continuation gives the right value for the same quantity within 1,024 tokens.
+
+# %%
+plant = pl.read_parquet(RUN / "plant.parquet")
+fig, axes = plt.subplots(1, 2, figsize=(11, 5))
+draws = np.random.default_rng(0)
+for ax, text, value, scale, title in (
+    (axes[0], "wrong", pl.col("corrected").mean(), 100, "Planted errors corrected, %"),
+    (
+        axes[1],
+        "right",
+        1000 * pl.col("doubt_words").sum() / pl.col("tokens").sum(),
+        1,
+        "The 12 words per 1,000 tokens, no error planted",
+    ),
+):
+    each = plant.filter(text=text).group_by("problem", "item", "model").agg(value.alias("value"))
+    each = each.group_by("problem", "model").agg(pl.col("value").mean() * scale)
+    each = each.pivot(on="model", index="problem", values="value").sort("problem")
+    x, y = each["base"].to_numpy(), each["swift"].to_numpy()
+    spots = each.group_by("base", "swift").len()
+    ax.scatter(
+        spots["base"], spots["swift"], s=28 * spots["len"], color=INK, alpha=0.55, linewidth=0
+    )
+    means = (y - x)[draws.integers(len(x), size=(10000, len(x)))].mean(1)
+    low, high = np.quantile(means, [0.025, 0.975])
+    note = (
+        f"mean {x.mean():.1f} to {y.mean():.1f}\n{(y - x).mean():+.1f} ({low:+.1f} to {high:+.1f})"
+    )
+    ax.scatter(x.mean(), y.mean(), s=90, color=COLOR[SWIFT], marker="D", label=note, zorder=3)
+    top = 1.06 * max(x.max(), y.max())
+    ax.axline((0, 0), slope=1, color=LINE, linewidth=1, zorder=0)
+    ax.set(
+        xlim=(-0.04 * top, top), ylim=(-0.04 * top, top), xlabel="base", ylabel="Swift", title=title
+    )
+    ax.set_aspect("equal")
+    ax.legend(loc="upper left", fontsize=9)
+plt.show()
+
+# %% [markdown]
 # ## Weight diff
 # The 100 tensors that differ, both sides in BF16. All others are identical.
 
