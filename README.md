@@ -108,6 +108,12 @@ build/capture qwen4.gguf ids.txt out.cap l_last-5,l_last-23
 
 # batched, one output file per sequence
 build/capture model.gguf a.txt,b.txt,c.txt,d.txt a.cap,b.cap,c.cap,d.cap all
+
+# one after the other, with the model loaded once
+build/capture model.gguf a.txt,b.txt a.cap,b.cap all -each
+
+# a MoE model that does not fit on the GPU: experts in RAM, 4,500 MiB of them cached on the GPU
+build/capture model.gguf ids.txt out.cap all -moe 4500 -ub 2048
 ```
 
 An unknown tensor name prints all hook points of the model. `all` caches this set, about 30 KB per token for Qwen4 35B:
@@ -138,6 +144,8 @@ build/capture model.gguf out.state other.cap all -at 700 -n 200 -temp 1
 # checks that restored activations are bit-exact
 uv run interp/test_restore.py model.gguf
 ```
+
+If `-ngl` leaves layers on the CPU, two identical runs can differ by rounding errors, and then this check can fail. With `-moe`, every repeated run was identical.
 
 ### Model diffing
 

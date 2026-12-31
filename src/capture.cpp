@@ -16,12 +16,15 @@ namespace fs = std::filesystem;
 
 static constexpr auto USAGE =
     R"(usage: capture model.gguf ids.txt out.cap TENSOR[,TENSOR...] [-ub N] [-b N] [-ngl N]
-               [-n GEN] [-temp T] [-seed S] [-every N] [-v]
-       capture model.gguf a.txt,b.txt a.cap,b.cap ... runs several texts at once
+               [-n GEN] [-temp T] [-seed S] [-every N] [-moe MIB] [-v]
+       capture model.gguf a.txt,b.txt a.cap,b.cap ... runs several texts at once, or with -each
+               one after the other, which gives the same numbers as one run per text
        capture model.gguf old.state out.cap TENSOR[,TENSOR...] -at TOKEN [-n GEN] ...
 TENSOR `all` saves what diff.py needs, an unknown one prints the names the model has.
 -every N makes out.state, from which the third form goes back to any token. It replays
-the old tokens from there, or with -n drops them and generates new ones.)";
+the old tokens from there, or with -n drops them and generates new ones.
+-moe MIB keeps the experts in RAM and the last used ones in so much memory of the GPU. It is for
+models that do not fit on the GPU, together with a large -ub.)";
 
 struct Text {
     std::string cap;
@@ -34,10 +37,10 @@ struct Text {
 
 struct Args {
     std::string model, ids, out, names;
-    int ub = 512, nb = 0, ngl = -1, gen = 0, seed = 0, every = 0;
+    int ub = 512, nb = 0, ngl = -1, gen = 0, seed = 0, every = 0, moe = 0;
     size_t at = 0;
     float temp = 0;
-    bool verbose = false;
+    bool verbose = false, each = false;
 };
 
 static Args parse_args(std::span<char *> args) {
@@ -67,6 +70,10 @@ static Args parse_args(std::span<char *> args) {
             read(a.every);
         else if (o == "-at")
             read(a.at);
+        else if (o == "-moe")
+            read(a.moe);
+        else if (o == "-each")
+            a.each = true;
         else if (o == "-v")
             a.verbose = true;
         else
@@ -82,7 +89,7 @@ static std::vector<Text> read_texts(const Args & a, bool restoring) {
         die("give every text its own output file");
     if (ids.size() > 1 && (a.every || a.at))
         die("-every and -at take one text"); // the batches could not be repeated exactly
-    if (std::cmp_greater(ids.size(), a.ub))
+    if (!a.each && std::cmp_greater(ids.size(), a.ub))
         die("-ub must be at least the number of texts");
     std::vector<Text> texts(ids.size());
     for (size_t i = 0; i < ids.size(); i++) {
@@ -122,6 +129,13 @@ static llama_model_ptr load_model(const Args & a) {
     llama_backend_init();
     auto p = llama_model_default_params();
     p.n_gpu_layers = a.ngl;
+    static const llama_model_tensor_buft_override experts[] = {
+        {R"(\.ffn_(up|down|gate|gate_up)_(ch|)exps)", ggml_backend_cpu_buffer_type()},
+        {nullptr, nullptr}};
+    if (a.moe) {
+        p.tensor_buft_overrides = experts;
+        p.load_mode = LLAMA_LOAD_MODE_NONE; // memory that the GPU can read directly
+    }
     llama_model_ptr model(llama_model_load_from_file(a.model.c_str(), p));
     if (!model)
         die("cannot load the model");
@@ -139,6 +153,7 @@ static llama_context_ptr make_context(llama_model * model, const Args & a, Cap &
     p.n_ubatch = a.ub;
     // must equal the thread count of our own OpenMP loops
     p.n_threads = p.n_threads_batch = omp_get_max_threads();
+    p.moe_cache_size = static_cast<size_t>(a.moe) << 20;
     p.cb_eval = on_eval;
     p.cb_eval_user_data = &c;
     llama_context_ptr ctx(llama_init_from_model(model, p));
@@ -200,23 +215,14 @@ static void append_token(Text & t, llama_token next) {
 
 static volatile std::sig_atomic_t stop = 0;
 
-int main(int argc, char ** argv) {
-    Args a = parse_args({argv, static_cast<size_t>(argc)});
+static void run(llama_model * model, const Args & a, std::span<Text> texts, size_t old) {
     const bool restoring = fs::is_directory(a.ids);
-    std::vector<Text> texts = read_texts(a, restoring);
     Text & only = texts[0]; // for what takes one text
-    const size_t old = only.toks.size();
-    if (restoring)
-        continue_run(a, only);
-    else if (a.at)
-        die("-at needs a folder made with -every");
     const std::string dir = fs::path(a.out).replace_extension(".state");
     Cap c;
     parse_names(c, a.names);
     c.ub = a.ub;
-
-    const auto model = load_model(a);
-    const llama_vocab * vocab = llama_model_get_vocab(model.get());
+    const llama_vocab * vocab = llama_model_get_vocab(model);
     const int V = llama_vocab_n_tokens(vocab);
     size_t room = 0;
     for (const Text & text : texts) {
@@ -227,7 +233,7 @@ int main(int argc, char ** argv) {
     }
 
     // a restored state needs its old size
-    const auto ctx = make_context(model.get(), a, c, texts.size(), std::max(old, room));
+    const auto ctx = make_context(model, a, c, texts.size(), std::max(old, room));
     if (restoring)
         only.pos = restore(ctx.get(), a.ids, a.at);
     if (a.every)
@@ -239,7 +245,6 @@ int main(int argc, char ** argv) {
             die("cannot open " + t.cap);
     }
     const llama_batch_ext_ptr batch(llama_batch_ext_init(ctx.get()));
-    std::signal(SIGINT, [](int) { stop = 1; }); // Ctrl-C still saves the run
     const int64_t t0 = ggml_time_us();
     int64_t t_dec = 0;
     while (!stop) {
@@ -297,10 +302,30 @@ int main(int argc, char ** argv) {
     if (a.every)
         save_full(ctx.get(), dir, only.toks);
 
+    if (a.each)
+        std::print("{}: ", only.cap);
     std::println("{} tokens, vocab={} ub={} | decode {:.3f} s, total {:.3f} s", total, V, a.ub,
                  t_dec / 1e6, (ggml_time_us() - t0) / 1e6);
     for (const Tap & t : c.taps)
         std::println("{}: {} values per token", t.name, t.width);
     if (c.n_inf)
         std::println("WARNING: {} values overflowed float16 (|x| > 65504)", c.n_inf);
+    std::fflush(stdout);
+}
+
+int main(int argc, char ** argv) {
+    Args a = parse_args({argv, static_cast<size_t>(argc)});
+    const bool restoring = fs::is_directory(a.ids);
+    std::vector<Text> texts = read_texts(a, restoring);
+    const size_t old = texts[0].toks.size();
+    if (restoring)
+        continue_run(a, texts[0]);
+    else if (a.at)
+        die("-at needs a folder made with -every");
+    const auto model = load_model(a);
+    std::signal(SIGINT, [](int) { stop = 1; }); // Ctrl-C still saves the run
+    if (!a.each)
+        return run(model.get(), a, texts, old), 0;
+    for (size_t i = 0; i < texts.size() && !stop; i++)
+        run(model.get(), a, std::span(texts).subspan(i, 1), 0);
 }
