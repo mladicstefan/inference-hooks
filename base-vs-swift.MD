@@ -244,6 +244,28 @@ This test asks whether fewer of the 12 words are enough to make the reasoning sh
 
 **Reading.** The words fall by a quarter, but the reasoning is not clearly shorter. It is shorter in 12 of 28 problems. A small effect is still possible, because 28 problems only show a change of roughly 20% or more. All truncated answers belong to I-15 and count with their length, as a lower bound.
 
+## Proof sentence after the first answer
+
+This test asks whether base corrects a wrong first answer more often if it starts a proof right there. The texts are 24 answers of base to AIME 2026, cut right after the first answer that base had calculated in its reasoning. In 12 texts from 8 problems that answer is wrong, and in 12 texts from 12 other problems it is right. Base continues each text 4 times in three versions, with the same seeds and at most 32,768 new tokens:
+
+- **Nothing** inserted.
+- **Proof:** "Before I go on, let me prove that this answer is correct, step by step."
+- **Neutral:** "Before I go on, let me write down where I am at this point, line by line."
+
+| 48 continuations per cell | Nothing | Proof | Neutral |
+|---|---|---|---|
+| First answer wrong: final answer right | 11 | 15 | 13 |
+| First answer wrong: final answer wrong | 21 | 20 | 27 |
+| First answer wrong: truncated | 16 | 13 | 8 |
+| First answer right: final answer right | 47 | 46 | 45 |
+| First answer right: truncated | 1 | 2 | 3 |
+
+**Reading.** There is no clear effect. The proof sentence gives 10 points more right answers than nothing (-5 to +28) and 6 points more than the neutral sentence (-9 to +28). With 8 problems, only a difference of roughly 30 points would show.
+
+**Base rarely writes a proof after the sentence.** A new derivation or a real check starts within 300 tokens in 28 of 96 continuations with the proof sentence, and also in 28 of 96 with nothing inserted. With the neutral sentence it is 18 of 96. In most of the others, base goes through the same steps again or ends the reasoning. So this test shows that one inserted sentence does not make base prove its answer. It does not show whether a real proof would help.
+
+Language models (Claude Sonnet) read the 288 excerpts in random order, without the version. A second reading of 24 excerpts agreed on 22.
+
 ## Planted errors
 
 ![Share of planted errors that each checkpoint corrects, and the 12 words per 1,000 tokens](docs/diff-plant.png)
@@ -320,10 +342,10 @@ The BF16 tensors come from the files of unsloth for base and bartowski for Swift
 
 1. **Wrong ideas.** Plant a wrong assumption or a wrong approach instead of a wrong digit.
 2. **8 bits.** Repeat the comparison with the Q8_0 weights and the same 100 tensors in BF16.
-3. **Early proof.** Start a proof right after the first calculated answer of base, and compare it with a neutral sentence at the same place.
+3. **Early proof.** One inserted sentence does not start a proof. Test it with a written proof attempt or with training.
 
 ## Reproduce
 
 `interp/bench.py` and `interp/score.py` write and score the answers. `interp/diff.py`, `interp/where.py`, `interp/weights.py` and `interp/split.py` write the other tables. The commands are in the [README](README.md#model-diffing).
 
-[`src/explore_diff.py`](src/explore_diff.py) draws all charts. The tables per token are not in the repository, because they contain the questions of GPQA Diamond. The scripts for the planted errors, for the lowered words and for the table of `</think>` by probability are not in the repository either. The first comparison, on 4 rollouts and with two IQ3_XXS files, is in the [history of this page](https://github.com/mladicstefan/inference-hooks/blob/0032213/base-vs-swift.MD#earlier-comparison-at-iq3_xxs).
+[`src/explore_diff.py`](src/explore_diff.py) draws all charts. The tables per token are not in the repository, because they contain the questions of GPQA Diamond. The scripts for the planted errors, for the lowered words, for the proof sentence and for the table of `</think>` by probability are not in the repository either. The first comparison, on 4 rollouts and with two IQ3_XXS files, is in the [history of this page](https://github.com/mladicstefan/inference-hooks/blob/0032213/base-vs-swift.MD#earlier-comparison-at-iq3_xxs).
