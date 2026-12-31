@@ -29,7 +29,7 @@ These results do not show that the suppressed words or the higher probability of
 
 The control covers all 256 answers. In 28 short answers to LiveCodeBench, all tokens fit into one forward pass with both settings, so the control is exactly 0 and shows no noise. These answers are left out of the KL table and of the averages per layer, for Swift as well. They hold 2,023 of the 3,666,432 reasoning tokens.
 
-**Statistics.** Intervals are 95% bootstrap intervals over problems. They give the uncertainty of a mean or a total, not the range of single problems. The two answers to one problem are always drawn together. The main test was written down before the first new answer, and the word groups before the first new replay. An early look at 37 of the answers to AIME 2026 and GPQA Diamond changed neither. LiveCodeBench was replayed last, after the result on the other two was known, with the same word groups. The probability of `</think>`, the KL divergence by entropy and the change per layer were secondary measures in the plan. The shared direction in the residual stream was added later.
+**Statistics.** Intervals are 95% bootstrap intervals over problems. They give the uncertainty of a mean or a total, not the range of single problems. The two answers to one problem are always drawn together. The main test was written down before the first new answer, and the word groups before the first new replay. An early look at 37 of the answers to AIME 2026 and GPQA Diamond changed neither. LiveCodeBench was replayed last, after the result on the other two was known, with the same word groups. The probability of `</think>`, the KL divergence by entropy and the change per layer were secondary measures in the plan. The shared direction in the residual stream and the linear probe were added later.
 
 ## Suppressed words
 
@@ -151,6 +151,14 @@ The table covers 228 answers to 115 problems, without the 28 answers whose contr
 
 **Explained by the mean.** The second panel is the exception. The mean difference of a text explains 5.5% (5.1 to 6.1) of the squared difference at the last layer, against 1.7% (1.3 to 2.1) in the control. Most of the difference still depends on the context.
 
+![AUC of a linear probe for the 12 words by layer, and the change of its score](docs/diff-probe.png)
+
+**Linear probe.** One logistic probe per layer predicts from `resid_post` of base whether the next token of the text is one of the 12 words that open an alternative. It is trained on half of the problems and read on the other half. The AUC is highest at layers 33 and 34, with 0.932 (0.923 to 0.940). The current token and its position alone reach 0.898 (0.886 to 0.908).
+
+The same probe is then applied to Swift on the same text. Its AUC stays within 0.001 of base at every layer. Its score falls in the last layers. At layer 39 it is lower by 0.164 log-odds (0.159 to 0.169) before one of the words and by 0.143 (0.140 to 0.145) elsewhere. In the control it does not move. In layers 29 to 35 the score falls 2 to 4 times as much before the words as elsewhere. This narrows the distance between the two groups by about 1%, for example by 0.043 (0.038 to 0.049) of 4.24 log-odds at layer 34.
+
+The residual stream of Swift therefore separates these positions nearly as well as that of base, and not better. This gives no sign of a new judgment about when an alternative is useful. The probe reads 64 sums and the norm, not the full vector, and it predicts the word, not whether the doubt is justified. A probe on full activations may find a difference that this one misses.
+
 The attribution of the final difference to single blocks is not shown. The largest gap between Swift and the control is 0.7 points, at the attention block of layer 33.
 
 ![Relative Frobenius norm and stable rank of the difference for every changed tensor](docs/diff-weights.png)
@@ -231,9 +239,8 @@ The BF16 tensors come from the files of unsloth for base and bartowski for Swift
 ## Further research
 
 1. **Constant logit shift.** Fit one shift per token on half of the problems, add it to base, and measure on the other half how much of the KL divergence to Swift disappears. The rest depends on the context.
-2. **Linear probes.** Train a probe per layer on base to predict that one of the 12 words comes next. Then apply it to Swift, to see at which layer the signal changes.
-3. **Planted errors.** Change one intermediate result in a correct answer, and measure how often each checkpoint corrects it.
-4. **Lowered words.** Lower the 12 words in base with a logit bias. This tests whether they are enough to make the reasoning shorter.
+2. **Planted errors.** Change one intermediate result in a correct answer, and measure how often each checkpoint corrects it.
+3. **Lowered words.** Lower the 12 words in base with a logit bias. This tests whether they are enough to make the reasoning shorter.
 
 ## Reproduce
 

@@ -551,6 +551,53 @@ axes[0, 0].legend(fontsize=8)
 plt.show()
 
 # %% [markdown]
+# ## A linear probe for words that open an alternative
+# One probe per layer, fitted on `resid_post` of base, predicts whether the next token of the text is one
+# of the 12 words. The same probe then reads Swift on the same text. All values are from problems that
+# the probe has not seen.
+
+# %%
+curve = pl.read_parquet(RUN / "diff/probe-auc.parquet")
+scores = pl.read_parquet(RUN / "diff/probe.parquet").filter(pl.col("layer") >= 0)
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
+simple = curve.filter(layer=-1, model="base").row(0, named=True)
+axes[0].axhspan(simple["low"], simple["high"], color=LINE, alpha=0.35, linewidth=0)
+axes[0].axhline(
+    simple["auc"], color=SOFT, linewidth=1.5, linestyle=":", label="token and position only"
+)
+for name, label, color, style in (
+    ("base", "base", INK, "-"),
+    ("new", "Swift", COLOR[SWIFT], (0, (4, 3))),
+):
+    t = curve.filter(pl.col("layer") >= 0, model=name).sort("layer")
+    axes[0].plot(t["layer"], t["auc"], color=color, linewidth=2, linestyle=style, label=label)
+    if name == "base":
+        axes[0].fill_between(t["layer"], t["low"], t["high"], color=INK, alpha=0.1, linewidth=0)
+for name, kind in (("control", CONTROL), ("new", SWIFT)):
+    for before, style, label in (
+        (True, "-", "before one of the words"),
+        (False, "--", "elsewhere"),
+    ):
+        t = scores.filter(before_a_word=before).with_columns(move=pl.col(name) - pl.col("base"))
+        move, _, layers = matrix(t, "problem", "layer", "move")
+        number, _, _ = matrix(t, "problem", "layer", "positions")
+        middle, low, high = interval(move, number)
+        label = f"{kind}, {label}"
+        axes[1].plot(layers, middle, color=COLOR[kind], linewidth=2, linestyle=style, label=label)
+        axes[1].fill_between(layers, low, high, color=COLOR[kind], alpha=0.15, linewidth=0)
+axes[0].set(xlabel="layer", ylabel="AUC", title="The probe finds the words equally well")
+axes[1].set(
+    xlabel="layer",
+    ylabel="change of the score, log-odds",
+    title="Its score falls in the last layers",
+)
+for ax in axes:
+    ax.grid(axis="y")
+    ax.legend(loc="lower left", fontsize=8.5)
+axes[0].legend(loc="lower right", fontsize=8.5)
+plt.show()
+
+# %% [markdown]
 # ## Weight diff
 # The 100 tensors that differ, both sides in BF16. All others are identical.
 

@@ -38,6 +38,7 @@ Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of the
 - The overall change is small. The mean KL divergence in the reasoning is 1.6 times that of the control.
 - Nothing here shows that the lowered words or the higher probability of `</think>` cause the shorter reasoning.
 - Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it.
+- A linear probe on the residual stream gives no sign that Swift judges better when an alternative is useful. The probe finds the positions before the 12 words almost equally well in both checkpoints, with an AUC of 0.93 at the best layer.
 - The word test covers math, science and competitive programming. It does not cover agentic tasks or everyday chat.
 - The weights are mostly quantized to about 3 bits.
 
@@ -142,6 +143,7 @@ for x in ids/*.txt; do
 done
 uv run interp/diff.py base.gguf new.gguf base new out                 # activations, routing, KL
 uv run interp/where.py base.gguf base new out                         # word groups by position and entropy
+uv run interp/probe.py base new control out                           # linear probe per layer, control is base with another -ub
 uv run interp/weights.py base.gguf new.gguf out/weights.parquet       # weight diff
 # with an NVIDIA GPU: uv run --extra gpu interp/weights.py ...
 
