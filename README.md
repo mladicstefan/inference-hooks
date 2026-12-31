@@ -39,12 +39,15 @@ One fixed logit shift for these words and `</think>`, fitted on half of the prob
 
 ![Share of planted errors that each checkpoint corrects, and the 12 words per 1,000 tokens](docs/diff-plant.png)
 
+**A linear probe finds the same signal in both checkpoints.** One logistic probe per layer reads the residual stream of base and predicts whether the next token is one of the 12 words. It is trained on half of the problems and tested on the other half. The AUC is 0.93 at the best layer, and 0.90 for the current token and its position alone. The same probe, without new training, has the same AUC on Swift within 0.001 at every layer. Swift writes these words less often, but this gives no sign that it judges better when an alternative is useful.
+
+![AUC of a linear probe for the 12 words by layer, and the change of its score](docs/diff-probe.png)
+
 **What this does not show.**
 
 - The overall change is small. The mean KL divergence in the reasoning is 1.6 times that of the control. Under greedy decoding, the texts of base and Swift first differ after a median of 14 tokens, and the control does so after 16.
 - Nothing here shows that the lowered words or the higher probability of `</think>` cause the shorter reasoning.
 - Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it.
-- A linear probe on the residual stream gives no sign that Swift judges better when an alternative is useful. The probe finds the positions before the 12 words almost equally well in both checkpoints, with an AUC of 0.93 at the best layer.
 - The word test covers math, science and competitive programming. It does not cover agentic tasks or everyday chat.
 - The weights are mostly quantized to about 3 bits.
 
