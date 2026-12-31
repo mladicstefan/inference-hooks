@@ -41,7 +41,7 @@ One fixed logit shift for these words and `</think>`, fitted on half of the prob
 
 **What this does not show.**
 
-- The overall change is small. The mean KL divergence in the reasoning is 1.6 times that of the control.
+- The overall change is small. The mean KL divergence in the reasoning is 1.6 times that of the control. Under greedy decoding, the texts of base and Swift first differ after a median of 14 tokens, and the control does so after 16.
 - Nothing here shows that the lowered words or the higher probability of `</think>` cause the shorter reasoning.
 - Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it.
 - A linear probe on the residual stream gives no sign that Swift judges better when an alternative is useful. The probe finds the positions before the 12 words almost equally well in both checkpoints, with an AUC of 0.93 at the best layer.

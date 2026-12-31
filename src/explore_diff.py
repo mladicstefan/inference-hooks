@@ -408,6 +408,7 @@ for kind, t in tables("tokens").items():
         t.group_by("problem", "author")
         .agg(new=pl.col("new_end_logp").exp().sum(), base=pl.col("base_end_logp").exp().sum())
         .with_columns(set=pl.col("problem").str.extract(r"^([^.]*)"))
+        .sort("problem", "author")  # the same bootstrap draws every time
         .collect()
     )
 fig, axes = plt.subplots(1, 2, figsize=(10, 3.4), sharey=True, sharex=True)
@@ -759,7 +760,7 @@ ax.set(
 )
 ax.yaxis.set_major_formatter(PercentFormatter(1))
 ax.grid(axis="y")
-ax.legend(loc="lower left")
+ax.legend(loc="upper right")
 plt.show()
 
 # %% [markdown]

@@ -2,13 +2,13 @@
 
 Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpoints in weight space, in activation space and in their output distributions. The main subject is the reasoning tokens. The final answers only show whether the accuracy fell.
 
-The answers, the replay and the control are finished for all problems. One run is still open, the first divergent token under greedy decoding.
+The answers, the replay and the control are finished for all problems.
 
 ## Results
 
 - **Suppressed words.** On the same text, the fine-tuning update lowers words that open an alternative, such as "but", "or", "wait" and "maybe". It does not lower "check" and "verify". This was a prediction from older data. The drop has about the same size in math, science and code, and shows in all 123 problems where these words are likely. In the control the same words do not move.
 - **Earlier stop.** On the same text, the update raises the probability of `</think>`, summed over the reasoning, by 34% (28% to 42%). The control gives 0% (-1% to +2%). At positions where base gives `</think>` a probability of 3% to 10%, Swift doubles it. Other tokens with the same probability rise by 6%.
-- **Size of the change.** The mean KL divergence in the reasoning is only 1.6 times that of the control, and the distance between the residual streams only 1.1 times. The fine-tuning update is small. The word shift stands out because it always has the same direction.
+- **Size of the change.** The mean KL divergence in the reasoning is only 1.6 times that of the control, and the distance between the residual streams only 1.1 times. The fine-tuning update is small. The word shift stands out because it always has the same direction. Under greedy decoding, the texts of base and Swift first differ after a median of 14 tokens, and the control does so after 16.
 - **Constant bias.** One fixed logit shift for 12 words and `</think>`, fitted on half of the problems, removes 33% (31% to 34%) of the KL divergence above the control on the other half. A shift for every token of the vocabulary removes 37%. The rest of the change depends on the context.
 - **Own answers.** Swift writes fewer hesitation words per 1,000 reasoning tokens on all three benchmarks. Its mean reasoning length is 54% lower on GPQA Diamond, although 13 of the 50 answers are longer. On AIME 2026 and LiveCodeBench the sample is too small to show a difference in length.
 - **Planted errors.** Swift corrects a wrong digit in the reasoning about as often as base, 75% against 71%, a difference of +3.6 points (-1.2 to +9.1). It does so with 27% fewer of the 12 words on the same texts without an error.
@@ -159,6 +159,14 @@ The 51 tokens alone give 87% of the effect of the full vector. The strongest shi
 About a third of the measured change is therefore a constant logit bias, mostly on these 51 tokens. The other two thirds depend on the context. The split assumes that the noise of the numerics adds to the effect of the fine-tuning. The test does not show that base with this bias would write answers like those of Swift.
 
 **Fit.** Without a penalty, rare tokens overfit, and the full vector was worse than the 51 tokens. The size of the penalty is therefore chosen on a part of the training half. Both times the smallest of four values won, and the next one was nearly as good.
+
+### First divergent token
+
+![Share of prompts for which both texts are still the same, by number of generated tokens](docs/diff-splits.png)
+
+Both checkpoints also answer the 128 prompts on their own with greedy decoding, up to 512 tokens. The text of Swift leaves that of base after a median of 14 tokens (9 to 21). In the control, base leaves its own text after 16 tokens (9 to 26). For 3 prompts, Swift gives the same text to the end, and the control does so for 4. Swift diverges earlier than the control in 53 prompts and later in 33, with 42 ties. A sign test gives p = 0.04, but this test was not planned.
+
+The first divergent token therefore says little about this fine-tuning. Most of these early changes come from the numerics alone. In half of the prompts, base prefers its token to the one of Swift by less than 12 points of probability at that place. At most 4 of the 125 divergences involve one of the 12 words.
 
 ## Inside the model
 
