@@ -15,7 +15,9 @@ All outputs are Parquet. SAEs, activation steering, directional ablation and wei
 
 ### Model diffing: base Qwen4 35B-A3B against Swift
 
-Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical. The update has a relative Frobenius norm of about 0.1% and a median stable rank of 21. In the 80 changed tensors that IQ3_XXS quantizes, the difference between the two files is 17 to 122 times larger than the update, because each file has its own quantization error. All figures, methods and limitations are in [base-vs-swift.MD](base-vs-swift.MD).
+Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical. The update has a relative Frobenius norm of about 0.1% and a median stable rank of 21. In the 80 changed tensors that IQ3_XXS quantizes, the difference between the two files is 17 to 122 times larger than the update, because each file has its own quantization error.
+
+The comparison therefore uses two files made for this test. Both contain the IQ3_XXS weights of base, and all 100 tensors that the fine-tuning changed are stored in BF16, with the published values of base in one file and those of Swift in the other. The other 812 tensors are identical, so the fine-tuning update is the only difference. Neither file is a released model, and neither is the full BF16 model. All figures, methods and limitations are in [base-vs-swift.MD](base-vs-swift.MD).
 
 **The update lowers words that open an alternative.** Both checkpoints were teacher-forced on the same 256 answers to 128 problems of AIME 2026, GPQA Diamond and LiveCodeBench. The log-probability of 12 words such as "but", "or", "wait" and "maybe" falls by 0.49 nats (0.47 to 0.50) relative to the other words. The drop has about the same size on all three benchmarks. In the control, base against base on all 256 answers, it falls by 0.001 (-0.001 to 0.004). "Check" and "verify" do not fall. This was a prediction from older data, written down before the first new replay.
 

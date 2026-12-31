@@ -20,7 +20,18 @@ These results do not show that the suppressed words or the higher probability of
 
 ## Setup
 
-**Checkpoints.** Both start from ISTA-DASLab's IQ3_XXS quantization of base. The 100 tensors that the fine-tuning changed are stored in BF16, once from base and once from Swift. All other tensors are byte-identical, so the fine-tuning update is the only difference. The two plain IQ3_XXS files are not suited for this comparison. Each has its own quantization error, which changes the 80 quantized tensors by 2% to 12%. The update itself is about 0.1%.
+**Checkpoints.** Both start from ISTA-DASLab's IQ3_XXS quantization of base. The 100 tensors that the fine-tuning changed are stored in BF16, once from base and once from Swift. All other tensors are byte-identical, so the fine-tuning update is the only difference.
+
+| Tensors | Number | In the base file | In the Swift file |
+|---|---|---|---|
+| `attn_qkv_gate`, `ssm_out` in the 30 Gated DeltaNet layers | 60 | BF16 of base | BF16 of Swift |
+| `attn_q`, `attn_k`, `attn_v`, `attn_output` in the 10 sparse attention layers | 40 | BF16 of base | BF16 of Swift |
+| All others except the n-gram table, with the experts, routers and token embeddings | 811 | from the IQ3_XXS release of base | the same bytes |
+| N-gram table | 1 | BF16 | the same file |
+
+The BF16 values are the published weights. They are not reconstructed from quantized ones. The released IQ3_XXS files store 80 of the 100 tensors with 4 to 6 bits and 20 in BF16. These two files are not suited for this comparison. Each has its own quantization error, which changes the 80 quantized tensors by 2% to 12%. The update itself is about 0.1%.
+
+Both files are therefore made for this test, and neither is a released model. The released IQ3_XXS file of Swift quantizes 80 of the fine-tuned tensors, so its accuracy may differ from the one on this page.
 
 **Answers.** All 30 problems of AIME 2026, 50 random problems of GPQA Diamond and 50 random problems of LiveCodeBench. Each checkpoint answers each problem once, with reasoning effort xhigh, temperature 1, top-p 0.95, top-k 20 and at most 131,072 tokens.
 
