@@ -4,17 +4,18 @@ Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpo
 
 The runs are not finished. This page gets an update after each step.
 
-| Step | State on 2026-12-31, 00:55 |
+| Step | State on 2026-12-31, 01:05 |
 |---|---|
 | Answers of both checkpoints to 130 problems of AIME 2026, GPQA Diamond and LiveCodeBench | Done |
 | Replay of the 156 answers to AIME 2026 and GPQA Diamond through both checkpoints | Done |
-| Control for the replay | Not finished |
+| Control for the replay | Done for 26 of the 78 problems, drawn at random. The rest follows |
 | Replay of the 100 answers to LiveCodeBench | Not finished |
 | Activation charts for the new answers | Not started, the charts below are from an [earlier comparison](#earlier-comparison-at-iq3_xxs) |
 
 ## Results so far
 
-- **Suppressed words.** On the same text, the fine-tuning update lowers words that open an alternative, such as "but", "or", "wait" and "maybe". It does not lower "check" and "verify". This was a prediction from older data. The drop shows in all 76 problems where these words are likely.
+- **Suppressed words.** On the same text, the fine-tuning update lowers words that open an alternative, such as "but", "or", "wait" and "maybe". It does not lower "check" and "verify". This was a prediction from older data. The drop shows in all 76 problems where these words are likely. In the control the same words do not move.
+- **Size of the change.** The mean KL divergence in the reasoning is only 1.5 times that of the control. The fine-tuning update is small, and the word shift stands out because it always has the same direction.
 - **Own answers.** Swift writes fewer hesitation words per 1,000 reasoning tokens on all three benchmarks. Its mean reasoning length is 54% lower on GPQA Diamond, although 13 of the 50 answers are longer. On AIME 2026 and LiveCodeBench the sample is too small to show a difference in length.
 - **Accuracy.** Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. Swift is behind on all three benchmarks, and no single benchmark shows a significant difference. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it.
 - **Weights.** 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical.
@@ -33,6 +34,8 @@ These results do not show that the suppressed words are the reason for the short
 
 **Control.** Base against base on the same token ids. The only difference is the prefill chunk size (`-ub`), 256 tokens per forward pass against 512. In exact arithmetic the difference would be 0. The control gives the noise floor of the inference numerics.
 
+So far the control covers both answers to 26 problems, 9 of AIME 2026 and 17 of GPQA Diamond, with 702,158 reasoning tokens. They are a random third of the 78 problems. This order was chosen to get a result sooner, before any control result except for one answer. That answer, I-15 by Swift, is not part of the draw and is left out. All results with the control are preliminary until the other 52 problems are done.
+
 **Statistics.** Intervals are 95% bootstrap intervals over problems. They give the uncertainty of a mean or a total, not the range of single problems. The two answers to one problem are always drawn together. The main test was written down before the first new answer, and the word groups before the first new replay. An early look at 37 of the 156 answers changed neither.
 
 ## Suppressed words
@@ -41,13 +44,13 @@ These results do not show that the suppressed words are the reason for the short
 
 Each dot is one word. The height is the mean change of its log-probability from base to Swift, over all reasoning positions.
 
-| Words | Change minus that of the other words, nats | Problems with this sign |
-|---|---|---|
-| 30 overthinking markers, black | -0.367 (-0.385 to -0.352) | 76 of 76 |
-| 12 of them that open an alternative, black with a label | -0.482 (-0.501 to -0.465) | 76 of 76 |
-| "check", "verify", "confirm", "double", orange | +0.045 (+0.038 to +0.052) | 67 of 72 |
+| Words | Change minus that of the other words, nats | Problems with this sign | Control, nats |
+|---|---|---|---|
+| 30 overthinking markers, black | -0.367 (-0.385 to -0.352) | 76 of 76 | -0.005 (-0.012 to +0.002) |
+| 12 of them that open an alternative, black with a label | -0.482 (-0.501 to -0.465) | 76 of 76 | -0.004 (-0.012 to +0.002) |
+| "check", "verify", "confirm", "double", orange | +0.045 (+0.038 to +0.052) | 67 of 72 | -0.001 (-0.008 to +0.006) |
 
-The problems that are missing in the last column have no position where a word of the group is likely. For the 12 words, the change is -0.443 on AIME and -0.505 on GPQA Diamond. It is -0.476 on answers by base and -0.486 on answers by Swift.
+The control moves none of the three groups. On the same 26 problems, Swift gives -0.355, -0.475 and +0.045. The problems that are missing in the third column have no position where a word of the group is likely. For the 12 words, the change is -0.443 on AIME and -0.505 on GPQA Diamond. It is -0.476 on answers by base and -0.486 on answers by Swift.
 
 **Reading.** The median of the other words is +0.35 nats, and "but" is at -0.47. A word is unlikely at most positions, so this metric mostly reflects low probabilities. The distance from the other words matters, not the sign.
 
@@ -61,18 +64,18 @@ The problems that are missing in the last column have no position where a word o
 
 This chart covers only the positions where a word has a probability above 1% in one of the checkpoints. Their number is in brackets. The value is the share of positions where Swift at least doubles the probability, minus the share where Swift at least halves it.
 
-The main test used four hesitation words and gives -19.6% (-21.9 to -17.3). The four words do not behave alike.
+The main test used four hesitation words and gives -19.6% (-21.9 to -17.3). The control gives 0.0% (-0.2 to 0.0). On the same 26 problems, Swift minus control is -20.7 points (-24.5 to -16.4). The four words do not behave alike.
 
-| Word | Net share |
-|---|---|
-| but | -53.5% (-56.4 to -50.7) |
-| hmm | -10.9% (-13.8 to -8.5) |
-| wait | -7.6% (-8.4 to -6.6) |
-| actually | +2.2% (+1.8 to +2.7) |
+| Word | Net share | Control |
+|---|---|---|
+| but | -53.5% (-56.4 to -50.7) | -0.1% (-0.4 to +0.1) |
+| hmm | -10.9% (-13.8 to -8.5) | 0.0% (-0.2 to +0.2) |
+| wait | -7.6% (-8.4 to -6.6) | -0.2% (-0.4 to 0.0) |
+| actually | +2.2% (+1.8 to +2.7) | +0.1% (0.0 to +0.3) |
 
 "Actually" rises, so it did not belong in this group. "But" accounts for most of the effect.
 
-The other two panels show the largest shifts that pass a sign-flip test over problems, at a false discovery rate of 5% (Benjamini-Hochberg). The test is against zero until the control is finished, so these two panels may change.
+The other two panels show the largest shifts that pass a sign-flip test over problems, at a false discovery rate of 5% (Benjamini-Hochberg). The test compares Swift with the control on the 26 problems that have both, and 94 of 1,162 words pass. The right panel shows all words that fall. All 8 of them belong to the 12 words that open an alternative.
 
 ### Position and uncertainty
 
@@ -80,16 +83,28 @@ The other two panels show the largest shifts that pass a sign-flip test over pro
 
 UkisAI [says](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B) that the training includes [adaptive entropy-sparing](https://arxiv.org/abs/2611.11901). That method penalizes high-entropy tokens in the late part of answers that are too long. A direct trace of it would be a larger drop late in the reasoning, and a larger drop where base is uncertain.
 
-| Reasoning positions | 12 words that open an alternative | 4 words that verify |
-|---|---|---|
-| First fifth | -21.8% (-24.1 to -19.7) | +1.4% (+0.7 to +2.3) |
-| Last fifth | -18.8% (-21.3 to -16.4) | +3.1% (+2.4 to +3.8) |
-| 10% with the highest entropy in base | -29.8% (-31.5 to -27.8) | +5.7% (+5.0 to +6.7) |
-| Other 90% | -14.6% (-17.1 to -12.6) | +1.4% (+1.0 to +1.8) |
+| Reasoning positions | 12 words that open an alternative | Control | 4 words that verify | Control |
+|---|---|---|---|---|
+| First fifth | -21.8% (-24.1 to -19.7) | +0.1% (-0.2 to +0.4) | +1.4% (+0.7 to +2.3) | -0.5% (-1.5 to +0.2) |
+| Last fifth | -18.8% (-21.3 to -16.4) | +0.1% (-0.1 to +0.3) | +3.1% (+2.4 to +3.8) | +0.5% (0.0 to +1.0) |
+| 10% with the highest entropy in base | -29.8% (-31.5 to -27.8) | +0.1% (-0.1 to +0.4) | +5.7% (+5.0 to +6.7) | +0.9% (+0.1 to +1.8) |
+| Other 90% | -14.6% (-17.1 to -12.6) | 0.0% (-0.1 to +0.2) | +1.4% (+1.0 to +1.8) | 0.0% (-0.5 to +0.3) |
 
 Only the second part fits. The drop is larger where base is uncertain, and it is not larger late in the reasoning. This does not rule the method out, because a late penalty can spread to the whole answer. It does not confirm it either. A constant logit shift per word would also have more effect at uncertain positions.
 
+The four words that verify rise more in the last fifth than in the first. On the 26 problems with a control, that gap is 1.8 points (0.3 to 3.3) for Swift and 1.0 points (0.0 to 2.3) for the control. This trend may be noise.
+
 The values are changes of the summed probability, from the 20 most likely tokens at each position. Two answers with fewer than 50 reasoning tokens are left out.
+
+### Size of the change
+
+| Tokens | Mean KL divergence, base vs Swift | Control | Ratio |
+|---|---|---|---|
+| Reasoning | 0.0074 (0.0060 to 0.0095) | 0.0048 (0.0040 to 0.0060) | 1.54 (1.49 to 1.60) |
+| Final answer | 0.0100 (0.0084 to 0.0121) | 0.0043 (0.0035 to 0.0054) | 2.31 (2.13 to 2.56) |
+| Prompt | 0.196 (0.151 to 0.245) | 0.174 (0.143 to 0.208) | 1.12 (1.00 to 1.24) |
+
+Both columns cover the 26 problems with a control. The top-1 token differs at 2.4% of the reasoning positions for Swift and at 1.9% for the control. Swift has the higher KL divergence in the reasoning of all 26 problems, but the numerics alone reach about two thirds of its value. The mean KL divergence is therefore a weak measure of this fine-tuning. The word test is less affected, because the numerics move a word up about as often as down.
 
 ## Own answers
 
@@ -231,7 +246,8 @@ Free-running generation of 512 tokens per prompt with greedy decoding. This run 
 
 New answers:
 
-- The control is not finished for these answers. On 4 of the older rollouts, it moved no word group by more than 0.003 nats.
+- The control covers 26 of the 78 problems so far.
+- The control measures only the noise of the inference numerics. It does not show whether another fine-tune would lower the same words.
 - The word test shows what the update does to the next-token distribution. It does not show that these words cause the shorter reasoning, or that Swift reasons better.
 - There is one answer per problem and checkpoint, so a single long answer has a large effect on the means.
 - The word test covers math and science. The answers to LiveCodeBench are not replayed yet.
