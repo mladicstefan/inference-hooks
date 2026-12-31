@@ -19,6 +19,8 @@ Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of the
 
 The comparison therefore uses two files made for this test. Both contain the IQ3_XXS weights of base, and all 100 tensors that the fine-tuning changed are stored in BF16, with the published values of base in one file and those of Swift in the other. The other 812 tensors are identical, so the fine-tuning update is the only difference. Neither file is a released model, and neither is the full BF16 model. All figures, methods and limitations are in [base-vs-swift.MD](base-vs-swift.MD).
 
+The same comparison with 8-bit weights is running. The findings on the same text hold there with nearly the same size. The results so far are in [base-vs-swift-8bit.MD](base-vs-swift-8bit.MD).
+
 **The update lowers words that open an alternative.** Both checkpoints were teacher-forced on the same 256 answers to 128 problems of AIME 2026, GPQA Diamond and LiveCodeBench. The log-probability of 12 words such as "but", "or", "wait" and "maybe" falls by 0.49 nats (0.47 to 0.50) relative to the other words. The drop has about the same size on all three benchmarks. In the control, base against base on all 256 answers, it falls by 0.001 (-0.001 to 0.004). "Check" and "verify" do not fall. This was a prediction from older data, written down before the first new replay.
 
 One fixed logit shift for these words and `</think>`, fitted on half of the problems, removes 33% (31% to 34%) of the KL divergence above the control on the other half. The rest of the change depends on the context.
