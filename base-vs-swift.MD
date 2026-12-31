@@ -13,10 +13,11 @@ The answers, the replay and the control are finished for all problems.
 - **Own answers.** Swift writes fewer hesitation words per 1,000 reasoning tokens on all three benchmarks. Its mean reasoning length is 54% lower on GPQA Diamond, although 13 of the 50 answers are longer. On AIME 2026 and LiveCodeBench the sample is too small to show a difference in length.
 - **Linear probe.** A probe on the residual stream of base predicts whether the next token opens an alternative, with an AUC of 0.93 at the best layer. The same probe works equally well on Swift, within 0.001 at every layer. Swift therefore writes these words less often, but its activations separate the same positions as before. This gives no sign of a better judgment about when doubt is useful.
 - **Planted errors.** Swift corrects a wrong digit in the reasoning about as often as base, 75% against 71%, a difference of +3.6 points (-1.2 to +9.1). It does so with 27% fewer of the 12 words on the same texts without an error.
-- **Accuracy.** Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. Swift is behind on all three benchmarks, and no single benchmark shows a significant difference. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it.
+- **Accuracy.** Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. Swift is behind on all three benchmarks, and no single benchmark shows a significant difference. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it. On AIME 2026 the gap is overstated, because base solved 28 of 28 problems in the single answers but only 25 or 26 of 28 in each of four repeats.
+- **Lowered words.** Base with the 12 words lowered by the fitted shift writes 25% fewer of them. Its reasoning is not clearly shorter, -10% (-22% to +3%) on AIME 2026.
 - **Weights.** 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical.
 
-These results do not show that the suppressed words or the higher probability of `</think>` are the reason for the shorter reasoning.
+These results do not show why Swift's reasoning is shorter. Lowering the 12 words in base gives no clear effect on the length. The higher probability of `</think>` was not tested in this way.
 
 ## Setup
 
@@ -227,6 +228,22 @@ Hesitation words are "but", "wait", "hmm" and "actually". Swift's reasoning is s
 
 **Lost answers.** llama-server ran out of GPU memory while base answered LiveCodeBench, and three unfinished answers were lost. They were generated again from the start. This favours short answers. In arc192_a the lost answer had 43,858 tokens and the new one has 15,379 reasoning tokens. The table and the chart use 43,858 for it, as a lower bound. With the new answer, the difference is -4,349 (-11,308 to +2,637).
 
+## Lowered words in base
+
+![The 12 words per 1,000 reasoning tokens and the reasoning length, base with and without the lowered words](docs/diff-lowered.png)
+
+This test asks whether fewer of the 12 words are enough to make the reasoning shorter. Base answers 28 problems of AIME 2026 with a logit bias on the 12 words, and also without it. The bias is the fitted shift from above, for example -0.96 for " but". It ends at `</think>`, and `</think>` itself gets no bias. Each version gives 4 answers per problem, with the same seeds and at most 131,072 tokens. Each dot is one problem.
+
+| | Base | 12 words lowered | Change |
+|---|---|---|---|
+| The 12 words per 1,000 reasoning tokens | 12.3 | 9.3 | -3.1 (-4.5 to -1.9) |
+| Reasoning tokens, geometric mean | 4,054 | 3,653 | -10% (-22% to +3%) |
+| Reasoning tokens, total | 1,640,560 | 1,638,506 | -0.1% |
+| Correct answers | 102 of 112 | 105 of 112 | +2.7 points (-1.8 to +7.1) |
+| Truncated answers | 3 | 3 | |
+
+**Reading.** The words fall by a quarter, but the reasoning is not clearly shorter. It is shorter in 12 of 28 problems. A small effect is still possible, because 28 problems only show a change of roughly 20% or more. All truncated answers belong to I-15 and count with their length, as a lower bound.
+
 ## Planted errors
 
 ![Share of planted errors that each checkpoint corrects, and the 12 words per 1,000 tokens](docs/diff-plant.png)
@@ -284,6 +301,8 @@ GPQA Diamond numbers are the rows of `gpqa_diamond.csv`, counted from 0.
 
 **Errors of the LiveCodeBench tests.** Every rejected program was run again and checked. In abc397_d the test data has a wrong expected output, and both programs are right. In arc191_c several outputs are valid, but the tests accept only one. Swift's program is right there, and the one by base is too slow. The tables above do not include these corrections. With them, base has 39 correct and 9 wrong answers and Swift has 35 and 13, and the pooled numbers are 18 and 8 (exact p = 0.076).
 
+**Repeated answers of base.** The test with lowered words also gives 4 new answers of base without a bias to 28 of the AIME problems. Base solves 102 of 112, which is 91%, with 7 wrong and 3 truncated answers. In each round it solves 25 or 26 of 28. At these rates, 28 of 28 has a chance of about 3%. The single answers of base in the table are therefore a lucky draw, and the gap to Swift on AIME 2026 is overstated. Swift has no repeated answers yet.
+
 UkisAI reports 94.0% for base and 95.3% for Swift on AIME 2026, 87.1% and 87.2% on GPQA Diamond, and 65.0% and 72.2% on LiveCodeBench. Those are means over three to five seeds with other token limits, on the full weights. The sample here points the other way, but it has one answer per problem and weights of about 3 bits.
 
 ## Limitations
@@ -300,10 +319,11 @@ The BF16 tensors come from the files of unsloth for base and bartowski for Swift
 ## Further research
 
 1. **Wrong ideas.** Plant a wrong assumption or a wrong approach instead of a wrong digit.
-2. **Lowered words.** Lower the 12 words in base with the fitted shift as a logit bias. This tests whether they are enough to make the reasoning shorter.
+2. **8 bits.** Repeat the comparison with the Q8_0 weights and the same 100 tensors in BF16.
+3. **Early proof.** Start a proof right after the first calculated answer of base, and compare it with a neutral sentence at the same place.
 
 ## Reproduce
 
 `interp/bench.py` and `interp/score.py` write and score the answers. `interp/diff.py`, `interp/where.py`, `interp/weights.py` and `interp/split.py` write the other tables. The commands are in the [README](README.md#model-diffing).
 
-[`src/explore_diff.py`](src/explore_diff.py) draws all charts. The tables per token are not in the repository, because they contain the questions of GPQA Diamond. The scripts for the planted errors and for the table of `</think>` by probability are not in the repository either. The first comparison, on 4 rollouts and with two IQ3_XXS files, is in the [history of this page](https://github.com/mladicstefan/inference-hooks/blob/0032213/base-vs-swift.MD#earlier-comparison-at-iq3_xxs).
+[`src/explore_diff.py`](src/explore_diff.py) draws all charts. The tables per token are not in the repository, because they contain the questions of GPQA Diamond. The scripts for the planted errors, for the lowered words and for the table of `</think>` by probability are not in the repository either. The first comparison, on 4 rollouts and with two IQ3_XXS files, is in the [history of this page](https://github.com/mladicstefan/inference-hooks/blob/0032213/base-vs-swift.MD#earlier-comparison-at-iq3_xxs).

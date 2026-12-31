@@ -655,6 +655,47 @@ axes[1].legend(loc="upper left", fontsize=8.5)
 plt.show()
 
 # %% [markdown]
+# ## The 12 words lowered in base
+# Base answers 28 problems of AIME 2026 four times with a logit bias on the 12 words and four times
+# without it, with the same seeds. The bias is the fitted shift from above and ends at `</think>`.
+
+# %%
+lowered = pl.read_parquet(RUN / "bias/answers.parquet")
+rate = 1000 * pl.col("words") / pl.col("thinking")
+fig, axes = plt.subplots(1, 2, figsize=(11, 5))
+draws = np.random.default_rng(0)
+for ax, value, title in (
+    (axes[0], rate.mean(), "The 12 words per 1,000 reasoning tokens"),
+    (axes[1], pl.col("thinking").log().mean(), "Reasoning tokens, geometric mean of 4 answers"),
+):
+    each = lowered.group_by("id", "lowered").agg(
+        value.alias("value"), cut=(~pl.col("finished")).any()
+    )
+    each = each.filter(lowered=False).join(each.filter(lowered=True), on="id", validate="1:1")
+    each = each.sort("id")
+    x, y = each["value"].to_numpy(), each["value_right"].to_numpy()
+    means = (y - x)[draws.integers(len(x), size=(10000, len(x)))].mean(1)
+    change = np.array([(y - x).mean(), *np.quantile(means, [0.025, 0.975])])
+    note = f"{len(x)} problems, lower in {(y < x).sum()}\n"
+    if ax is axes[1]:
+        note += "mean change {:+.0%} ({:+.0%} to {:+.0%})".format(*np.expm1(change))
+        x, y = np.exp(x), np.exp(y)
+        ax.set(xscale="log", yscale="log")
+        cut = (each["cut"] | each["cut_right"]).to_numpy()
+        label = f"truncated answers, {cut.sum()} of {len(x)} problems"
+        ax.scatter(x[cut], y[cut], s=130, marker="x", color="#f47230", label=label, zorder=3)
+    else:
+        note += "mean change {:+.1f} ({:+.1f} to {:+.1f})".format(*change)
+    ax.scatter(x, y, s=38, color=INK, alpha=0.7, linewidth=0, label=note, zorder=2)
+    ends = (0, 1.06 * max(x.max(), y.max())) if ax is axes[0] else (min(*x, *y) / 1.3, 180_000)
+    ax.plot(ends, ends, color=LINE, linewidth=1, zorder=1)
+    ax.set(xlim=ends, ylim=ends, xlabel="base", ylabel="base with the 12 words lowered")
+    ax.set_title(title)
+    ax.set_aspect("equal")
+    ax.legend(loc="upper left", fontsize=9)
+plt.show()
+
+# %% [markdown]
 # ## Planted errors
 # One intermediate result in a correct answer is replaced by a wrong one, and both checkpoints continue
 # the text. `corrected`: the continuation gives the right value for the same quantity within 1,024 tokens.
