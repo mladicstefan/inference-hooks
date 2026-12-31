@@ -598,6 +598,62 @@ axes[0].legend(loc="lower right", fontsize=8.5)
 plt.show()
 
 # %% [markdown]
+# ## One fixed shift per token
+# How much of the KL divergence disappears if a fixed vector is added to the logits of base. The vector
+# is fitted on half of the problems and tested on the other half. The divergence above the control is
+# what the fine-tuning adds to the numerics.
+
+# %%
+t = pl.read_parquet(RUN / "diff/shift.parquet")
+kl, floor, number = (t[c].to_numpy() for c in ("kl", "control", "positions"))
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), width_ratios=(1, 1.1))
+bars = {
+    "no shift": ("kl", COLOR[SWIFT]),
+    "12 words\nand </think>": ("kl_few", COLOR[SWIFT]),
+    "all tokens": ("kl_all", COLOR[SWIFT]),
+    CONTROL.replace(": ", ":\n"): ("control", COLOR[CONTROL]),
+}
+for i, (column, color) in enumerate(bars.values()):
+    middle, low, high = interval(t[column].to_numpy(), number)
+    axes[0].bar(i, middle, 0.6, color=color)
+    axes[0].errorbar(i, middle, [[middle - low], [high - middle]], color=INK, linewidth=1.2)
+    note = f"{middle:.4f}"
+    if column in ("kl_few", "kl_all"):
+        note += f"\n-{interval(kl - t[column].to_numpy(), kl - floor)[0]:.0%} of the part\nabove the control"
+    axes[0].annotate(note, (i, high), (0, 4), textcoords="offset points", ha="center", fontsize=8.5)
+axes[0].set_xticks(range(len(bars)), bars)
+axes[0].set(
+    ylabel="KL divergence, nats per token", title="A fixed shift removes a third of the change"
+)
+axes[0].set_ylim(0, 0.0098)
+axes[0].grid(axis="y")
+
+shifts = pl.read_parquet(RUN / "diff/shift-tokens.parquet")
+x, y = (shifts[f"all tokens, half {half}"].to_numpy() for half in (0, 1))
+piece = shifts["piece"].to_list()
+main = np.array([p.removeprefix("Ġ").lower() in ALTERNATIVES for p in piece])
+axes[1].scatter(x[~main], y[~main], s=6, color=SOFT, alpha=0.35, linewidth=0, label="other tokens")
+axes[1].scatter(x[main], y[main], s=26, color=INK, label="the 12 words, all spellings")
+end = piece.index("</think>")
+axes[1].scatter(x[end], y[end], s=60, color=COLOR[SWIFT], marker="D", label="</think>")
+for word, dx, dy in (
+    ("Ġbut", 8, -3),
+    ("ĠBut", 8, -4),
+    ("Ġhmm", -32, 0),
+    ("Ġwait", 9, -13),
+    ("Ġcould", 9, -13),
+):
+    at = piece.index(word)
+    axes[1].annotate(word[1:], (x[at], y[at]), (dx, dy), textcoords="offset points", fontsize=8.5)
+axes[1].axline((0, 0), slope=1, color=LINE, linewidth=1, zorder=0)
+axes[1].set(xlabel="shift fitted on one half, nats", ylabel="shift fitted on the other half, nats")
+axes[1].set(
+    title="The shifts of the 12 words repeat in both halves", xlim=(-1.1, 0.7), ylim=(-1.1, 0.7)
+)
+axes[1].legend(loc="upper left", fontsize=8.5)
+plt.show()
+
+# %% [markdown]
 # ## Weight diff
 # The 100 tensors that differ, both sides in BF16. All others are identical.
 

@@ -19,6 +19,8 @@ Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of the
 
 **The update lowers words that open an alternative.** Both checkpoints were teacher-forced on the same 256 answers to 128 problems of AIME 2026, GPQA Diamond and LiveCodeBench. The log-probability of 12 words such as "but", "or", "wait" and "maybe" falls by 0.49 nats (0.47 to 0.50) relative to the other words. The drop has about the same size on all three benchmarks. In the control, base against base on all 256 answers, it falls by 0.001 (-0.001 to 0.004). "Check" and "verify" do not fall. This was a prediction from older data, written down before the first new replay.
 
+One fixed logit shift for these words and `</think>`, fitted on half of the problems, removes 33% (31% to 34%) of the KL divergence above the control on the other half. The rest of the change depends on the context.
+
 ![Mean change of the log-probability of 1,578 words from base to Swift](docs/diff-words.png)
 
 **The update makes an earlier stop more likely.** On the same text, the probability of `</think>`, summed over the reasoning, is 34% higher in Swift (28% to 42%). The control gives 0% (-1% to 2%).
@@ -143,6 +145,7 @@ for x in ids/*.txt; do
 done
 uv run interp/diff.py base.gguf new.gguf base new out                 # activations, routing, KL
 uv run interp/where.py base.gguf base new out                         # word groups by position and entropy
+uv run interp/shift.py base.gguf base new control out                 # one fixed logit shift per token
 uv run interp/probe.py base new control out                           # linear probe per layer, control is base with another -ub
 uv run interp/weights.py base.gguf new.gguf out/weights.parquet       # weight diff
 # with an NVIDIA GPU: uv run --extra gpu interp/weights.py ...

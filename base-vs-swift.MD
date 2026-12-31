@@ -9,6 +9,7 @@ The answers, the replay and the control are finished for all problems. One run i
 - **Suppressed words.** On the same text, the fine-tuning update lowers words that open an alternative, such as "but", "or", "wait" and "maybe". It does not lower "check" and "verify". This was a prediction from older data. The drop has about the same size in math, science and code, and shows in all 123 problems where these words are likely. In the control the same words do not move.
 - **Earlier stop.** On the same text, the update raises the probability of `</think>`, summed over the reasoning, by 34% (28% to 42%). The control gives 0% (-1% to +2%). At positions where base gives `</think>` a probability of 3% to 10%, Swift doubles it. Other tokens with the same probability rise by 6%.
 - **Size of the change.** The mean KL divergence in the reasoning is only 1.6 times that of the control, and the distance between the residual streams only 1.1 times. The fine-tuning update is small. The word shift stands out because it always has the same direction.
+- **Constant bias.** One fixed logit shift for 12 words and `</think>`, fitted on half of the problems, removes 33% (31% to 34%) of the KL divergence above the control on the other half. A shift for every token of the vocabulary removes 37%. The rest of the change depends on the context.
 - **Own answers.** Swift writes fewer hesitation words per 1,000 reasoning tokens on all three benchmarks. Its mean reasoning length is 54% lower on GPQA Diamond, although 13 of the 50 answers are longer. On AIME 2026 and LiveCodeBench the sample is too small to show a difference in length.
 - **Accuracy.** Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. Swift is behind on all three benchmarks, and no single benchmark shows a significant difference. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it.
 - **Weights.** 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical.
@@ -29,7 +30,7 @@ These results do not show that the suppressed words or the higher probability of
 
 The control covers all 256 answers. In 28 short answers to LiveCodeBench, all tokens fit into one forward pass with both settings, so the control is exactly 0 and shows no noise. These answers are left out of the KL table and of the averages per layer, for Swift as well. They hold 2,023 of the 3,666,432 reasoning tokens.
 
-**Statistics.** Intervals are 95% bootstrap intervals over problems. They give the uncertainty of a mean or a total, not the range of single problems. The two answers to one problem are always drawn together. The main test was written down before the first new answer, and the word groups before the first new replay. An early look at 37 of the answers to AIME 2026 and GPQA Diamond changed neither. LiveCodeBench was replayed last, after the result on the other two was known, with the same word groups. The probability of `</think>`, the KL divergence by entropy and the change per layer were secondary measures in the plan. The shared direction in the residual stream and the linear probe were added later.
+**Statistics.** Intervals are 95% bootstrap intervals over problems. They give the uncertainty of a mean or a total, not the range of single problems. The two answers to one problem are always drawn together. The main test was written down before the first new answer, and the word groups before the first new replay. An early look at 37 of the answers to AIME 2026 and GPQA Diamond changed neither. LiveCodeBench was replayed last, after the result on the other two was known, with the same word groups. The probability of `</think>`, the KL divergence by entropy and the change per layer were secondary measures in the plan. The shared direction in the residual stream, the fixed shift and the linear probe were added later.
 
 ## Suppressed words
 
@@ -139,6 +140,23 @@ The table covers 228 answers to 115 problems, without the 28 answers whose contr
 
 **Entropy.** Swift is slightly less certain than base on the same text. The mean entropy in the reasoning rises by 0.0135 nats (0.0125 to 0.0147), from 0.433. The control gives 0.0001 (0.0000 to 0.0003), and Swift is above it in 114 of 115 problems. The rise is about 0.03 nats at the most uncertain positions, where the control falls by up to 0.01.
 
+### One fixed shift per token
+
+![KL divergence with and without a fixed logit shift, and the shifts from both halves of the problems](docs/diff-shift.png)
+
+This test adds one vector to the logits of base, the same at every position, and asks how close base then gets to Swift. The vector is fitted on half of the problems and tested on the other half, with 600,000 random reasoning positions of 126 problems.
+
+| Tokens with a shift | Share of the KL divergence above the control that disappears |
+|---|---|
+| The 12 words in all spellings and `</think>`, 51 tokens | 33% (31% to 34%) |
+| All 248,320 tokens | 37% (36% to 39%) |
+
+The 51 tokens alone give 87% of the effect of the full vector. The strongest shift is that of " but", with -0.97 nats from one half of the problems and -0.96 from the other. `</think>` has the largest increase that repeats, with +0.33 and +0.43. The shifts of most other tokens do not repeat between the halves. For the control, the same fit finds no shift above 0.003 nats and removes 0% of its KL divergence.
+
+About a third of the measured change is therefore a constant logit bias, mostly on these 51 tokens. The other two thirds depend on the context. The split assumes that the noise of the numerics adds to the effect of the fine-tuning. The test does not show that base with this bias would write answers like those of Swift.
+
+**Fit.** Without a penalty, rare tokens overfit, and the full vector was worse than the 51 tokens. The size of the penalty is therefore chosen on a part of the training half. Both times the smallest of four values won, and the next one was nearly as good.
+
 ## Inside the model
 
 ![Length of the mean difference of resid_post, by layer and position](docs/diff-direction.png)
@@ -238,9 +256,8 @@ The BF16 tensors come from the files of unsloth for base and bartowski for Swift
 
 ## Further research
 
-1. **Constant logit shift.** Fit one shift per token on half of the problems, add it to base, and measure on the other half how much of the KL divergence to Swift disappears. The rest depends on the context.
-2. **Planted errors.** Change one intermediate result in a correct answer, and measure how often each checkpoint corrects it.
-3. **Lowered words.** Lower the 12 words in base with a logit bias. This tests whether they are enough to make the reasoning shorter.
+1. **Planted errors.** Change one intermediate result in a correct answer, and measure how often each checkpoint corrects it.
+2. **Lowered words.** Lower the 12 words in base with the fitted shift as a logit bias. This tests whether they are enough to make the reasoning shorter.
 
 ## Reproduce
 

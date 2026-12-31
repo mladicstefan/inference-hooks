@@ -13,7 +13,7 @@ Reads the .cap files of diff.py and its tokens.parquet in DIFF_DIR, and draws PO
 reasoning. All models need the output matrix of MODEL. Writes to DIFF_DIR:
 
 shift.parquet         per problem: positions, and the sum of the KL divergence before and after
-shift-tokens.parquet  per token of the vocabulary: the shift from either half, in nats
+shift-tokens.parquet  the shift of a token from either half, in nats, if one of them is at least 0.02
 """
 
 import sys
@@ -170,9 +170,11 @@ def main():
     table = pl.DataFrame({"problem": problem, "half": half, **columns})
     table = table.group_by("problem", "half").agg(pl.len().alias("positions"), pl.all().sum())
     table.sort("problem").write_parquet(out / "shift.parquet")
-    pl.DataFrame({"token": np.arange(len(vocab)), "piece": vocab}).with_columns(
+    shifts = pl.DataFrame({"token": np.arange(len(vocab)), "piece": vocab}).with_columns(
         pl.Series(f"{name}, half {k}", found[k][i]) for i, name in enumerate(names) for k in (0, 1)
-    ).write_parquet(out / "shift-tokens.parquet")
+    )
+    moved = pl.any_horizontal(pl.col("^.*, half .$").abs() >= 0.02)
+    shifts.filter(moved).write_parquet(out / "shift-tokens.parquet")
     print(table.select(pl.col("positions", *columns).sum()))
 
 
