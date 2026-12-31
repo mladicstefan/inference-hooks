@@ -1,4 +1,4 @@
-"""uv run src/loops.py http://localhost:8080 out.jsonl measures how often the model behind a
+"""uv run interp/loops.py http://localhost:8080 out.jsonl measures how often the model behind a
 llama-server loops.
 
 The seven tasks follow LoopBench (Duan et al., arXiv:2601.05693), whose data is not published.
@@ -108,8 +108,13 @@ def longest_run(s, p):
 def find_loop(text):
     s = np.frombuffer(text.encode("utf-32-le"), "<u4")
     for p in range(1, len(s) // REPEATS + 1):
+        need = max(SPAN, REPEATS * p) - p
+        # a run this long covers three samples in a row, and most periods have no three that match
+        hit = s[: -p : need // 3] == s[p :: need // 3]
+        if not (hit[:-2] & hit[1:-1] & hit[2:]).any():
+            continue
         start, run = longest_run(s, p)
-        if run + p >= max(SPAN, REPEATS * p):
+        if run >= need:
             return start, p
     return None
 
