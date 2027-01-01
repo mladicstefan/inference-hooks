@@ -39,7 +39,7 @@ One fixed logit shift for these words and `</think>`, fitted on half of the prob
 
 ![Reasoning tokens and hesitation words per problem, base against Swift](docs/diff-own.png)
 
-**Swift still corrects planted errors.** One digit of an intermediate result was changed in 35 places of correct answers, and both checkpoints continued the text. Swift corrects 75% of these errors and base 71%, a difference of +3.6 points (-1.2 to +9.1). Swift does this with 27% fewer of the 12 words on the same texts without an error. The test covers wrong digits, not wrong ideas.
+**Swift corrects planted errors about as often as base.** One digit of an intermediate result was changed in 35 places of correct answers, and both checkpoints continued the text. Swift corrects 75% of these errors and base 71%, a difference of +3.6 points (-1.2 to +9.1). Swift does this with 27% fewer of the 12 words on the same texts without an error. At 8 bits it is 73% against 77%, a difference of -4.1 points (-9.6 to +0.7), so a small loss is possible. The test covers wrong digits, not wrong ideas.
 
 ![Share of planted errors that each checkpoint corrects, and the 12 words per 1,000 tokens](docs/diff-plant.png)
 

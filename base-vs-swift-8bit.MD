@@ -2,7 +2,7 @@
 
 Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpoints with 8-bit weights. The [first comparison](base-vs-swift.MD) used weights of about 3 bits and explains every method in detail.
 
-**This page is not finished.** The runs started on 2026-12-31. The results on the same text and the models' own answers are done for all three benchmarks. The planted errors, the first divergent token and three more answers per problem of AIME 2026 are still running.
+**This page is not finished.** The runs started on 2026-12-31. The results on the same text, the models' own answers and the planted errors are done. The first divergent token and three more answers per problem of AIME 2026 are still running.
 
 ## Results so far
 
@@ -13,10 +13,11 @@ Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpo
 - **Linear probe.** A probe for the 12 words, trained on base, reads Swift equally well. The AUC differs by less than 0.001 at every layer.
 - **3 bits against 8 bits.** All of these findings hold at both precisions, with nearly the same size.
 
-The results above describe the next-token distribution on given text. The next two are about answers that the models wrote themselves at 8 bits.
+The results above describe the next-token distribution on given text. The next three are about text that the models wrote themselves at 8 bits.
 
 - **Shorter reasoning.** Over 130 problems, Swift writes 34% fewer reasoning tokens than base (22% to 46%) and 27% fewer hesitation words per 1,000 reasoning tokens (17% to 37%).
 - **Accuracy.** Base solves 115 of 130 problems and Swift 109. This sample is too small to show a difference (exact p = 0.15).
+- **Planted errors.** Swift corrects 73% of the wrong digits planted in the reasoning and base 77%. The difference of -4.1 points (-9.6 to +0.7) is not clear. At 3 bits it was +3.6 points.
 
 ## Setup
 
@@ -136,6 +137,26 @@ Hesitation words are "but", "wait", "hmm" and "actually". The table and the char
 The difference on AIME 2026 is not clear. Over all 130 problems, Swift writes 34% fewer reasoning tokens (22% to 46%). At 3 bits it was 25% (7% to 41%). The paired difference between the two precisions is -9 points (-31 to +11), so no difference is seen.
 
 **Three answers were started again.** The run stopped once because the RAM was full, while base was writing I-11, I-15 and II-15 of AIME 2026. These three answers were generated again from the start. This favours short answers. The new ones have 69,802, 131,072 and 67,228 tokens, so they are long as well.
+
+## Planted errors
+
+![Share of planted errors that each checkpoint corrects at 8 bits, and the 12 words per 1,000 tokens](docs/q8-plant.png)
+
+The 35 planted errors, the texts and the sampling are the same as in the [first comparison](base-vs-swift.MD#planted-errors). One digit of an intermediate result is changed, and both checkpoints continue the text 8 times at 8 bits, with up to 1,024 tokens. They continue the text with the right number 4 times. Each dot is one problem, and larger dots are several problems with the same values.
+
+| Mean over 26 problems | Base | Swift | Difference | Difference at 3 bits |
+|---|---|---|---|---|
+| Planted errors corrected | 76.7% | 72.6% | -4.1 points (-9.6 to +0.7) | +3.6 points (-1.2 to +9.1) |
+| The 12 words per 1,000 tokens, right number | 16.4 | 14.0 | -2.5 (-4.3 to -0.7) | -4.6 (-7.0 to -2.6) |
+| The 12 words per 1,000 tokens, wrong number | 17.0 | 13.1 | -3.9 (-5.5 to -2.5) | -3.3 (-5.0 to -1.8) |
+
+**Reading.** This test does not settle whether Swift loses useful doubt together with the 12 words. Swift corrects fewer errors, but the interval contains 0. A loss of up to about 10 points is possible. One problem alone, with 12.5% in Swift against 62.5% in base, makes up almost half of the difference. Swift writes 15% fewer of the 12 words on the texts without an error (5% to 24%).
+
+**The two precisions disagree.** The difference between Swift and base is 7.7 points lower at 8 bits than at 3 bits (0.7 to 15.6). Base corrects 5.5 points more at 8 bits than at 3 bits (0.5 to 11.8), and Swift 2.2 points fewer (from 7.9 fewer to 3.1 more). The mean difference over both precisions is -0.2 points (-4.1 to +3.2). The 3-bit result alone made a loss look unlikely. The 8-bit result does not confirm that.
+
+**Scoring.** The rule is the same as at 3 bits. A script finds the right number in 422 of 560 continuations. The places were then read without the name of the checkpoint, and 415 count as corrected, 212 by base and 203 by Swift. Of the 7 that do not count, 5 are by base and 2 by Swift. Counting all 422 gives -5.3 points (-10.6 to -0.7), and this interval does not contain 0. So the result depends on these few decisions. An AI model did the reading, and no person has checked it.
+
+**Limits.** All planted errors are wrong digits right after a calculation. The test does not cover wrong ideas or wrong assumptions.
 
 ## Accuracy
 
