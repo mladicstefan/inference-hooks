@@ -2,7 +2,7 @@
 
 Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpoints with 8-bit weights. The [first comparison](base-vs-swift.MD) used weights of about 3 bits and explains every method in detail.
 
-**This page is not finished.** The runs started on 2026-12-31. The results on the same text are done for all three benchmarks. The models' own answers at 8 bits, the planted errors and the first divergent token are still running.
+**This page is not finished.** The runs started on 2026-12-31. The results on the same text and the models' own answers are done for all three benchmarks. The planted errors, the first divergent token and three more answers per problem of AIME 2026 are still running.
 
 ## Results so far
 
@@ -13,7 +13,10 @@ Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpo
 - **Linear probe.** A probe for the 12 words, trained on base, reads Swift equally well. The AUC differs by less than 0.001 at every layer.
 - **3 bits against 8 bits.** All of these findings hold at both precisions, with nearly the same size.
 
-These results describe the next-token distribution on given text. They do not show how well the models answer at 8 bits.
+The results above describe the next-token distribution on given text. The next two are about answers that the models wrote themselves at 8 bits.
+
+- **Shorter reasoning.** Over 130 problems, Swift writes 34% fewer reasoning tokens than base (22% to 46%) and 27% fewer hesitation words per 1,000 reasoning tokens (17% to 37%).
+- **Accuracy.** Base solves 115 of 130 problems and Swift 109. This sample is too small to show a difference (exact p = 0.15).
 
 ## Setup
 
@@ -111,9 +114,69 @@ The chart shows the length of the mean difference of `resid_post` over 245 answe
 
 The probe is trained again on the 8-bit activations of base, one per layer, and predicts whether the next token is one of the 12 words. The training data are from AIME 2026 and GPQA Diamond, 19,857 positions before one of the words and three times as many others. The AUC is highest at layer 34, with 0.929 (0.909 to 0.943). The current token and its position alone reach 0.893 (0.871 to 0.907). On Swift the AUC stays within 0.001 of base at every layer. At layer 39 the score is lower by 0.158 log-odds (0.148 to 0.167) before one of the words and by 0.146 (0.138 to 0.152) elsewhere. The control does not move it.
 
+## Own answers
+
+Both checkpoints answered all 130 problems at 8 bits, with one answer per problem. The prompts, the sampling and the limit of 131,072 tokens are the same as at 3 bits.
+
+![Reasoning tokens and hesitation words per problem at 8 bits, base against Swift](docs/q8-own.png)
+
+Each dot is one problem. Below the diagonal, Swift has the lower value. A cross marks a truncated answer, whose length is a lower bound. On GPQA 090 Swift writes no reasoning at all, so that dot is missing on the log axis.
+
+| Mean per answer | Base | Swift | Difference |
+|---|---|---|---|
+| Reasoning tokens, AIME 2026 | 14,915 | 11,206 | -3,710 (-9,437 to +973) |
+| Reasoning tokens, GPQA Diamond | 7,909 | 4,661 | -3,249 (-6,062 to -893) |
+| Reasoning tokens, LiveCodeBench | 22,501 | 14,571 | -7,929 (-12,986 to -3,592) |
+| Hesitation words per 1,000 reasoning tokens, AIME 2026 | 11.30 | 8.73 | -2.57 (-4.35 to -0.48) |
+| Hesitation words per 1,000 reasoning tokens, GPQA Diamond | 11.80 | 9.05 | -2.75 (-4.68 to -0.74) |
+| Hesitation words per 1,000 reasoning tokens, LiveCodeBench | 9.45 | 5.94 | -3.51 (-5.60 to -1.54) |
+
+Hesitation words are "but", "wait", "hmm" and "actually". The table and the chart use 28 problems of AIME 2026, as on the first page. Swift's reasoning is shorter in 19 of 28 AIME problems, 35 of 50 GPQA problems and 32 of 50 LiveCodeBench problems. It is longer in 9, 15 and 15. The medians fall from 2,546 to 2,323 tokens, from 1,064 to 730 and from 6,448 to 1,992.
+
+The difference on AIME 2026 is not clear. Over all 130 problems, Swift writes 34% fewer reasoning tokens (22% to 46%). At 3 bits it was 25% (7% to 41%). The paired difference between the two precisions is -9 points (-31 to +11), so no difference is seen.
+
+**Three answers were started again.** The run stopped once because the RAM was full, while base was writing I-11, I-15 and II-15 of AIME 2026. These three answers were generated again from the start. This favours short answers. The new ones have 69,802, 131,072 and 67,228 tokens, so they are long as well.
+
+## Accuracy
+
+An answer is wrong if the checkpoint finished it and the result is not correct. It is truncated if it reached the limit of 131,072 tokens. All truncated answers were still in the reasoning.
+
+| | Checkpoint | Correct | Wrong | Truncated |
+|---|---|---|---|---|
+| AIME 2026, 30 problems | Base | 28 | 1 | 1 |
+| | Swift | 28 | 2 | 0 |
+| GPQA Diamond, 50 problems | Base | 45 | 5 | 0 |
+| | Swift | 42 | 8 | 0 |
+| LiveCodeBench, 50 problems | Base | 42 | 6 | 2 |
+| | Swift | 39 | 10 | 1 |
+| All, 130 problems | Base | 115 | 12 | 3 |
+| | Swift | 109 | 20 | 1 |
+
+| | Only base correct | Only Swift correct | Exact p |
+|---|---|---|---|
+| AIME 2026 | 1 | 1 | 1.0 |
+| GPQA Diamond | 3 | 0 | 0.25 |
+| LiveCodeBench | 5 | 2 | 0.45 |
+| All | 9 | 3 | 0.15 |
+
+Swift solves 4.6 points fewer problems, with an interval from 10.0 fewer to 0.8 more. At 3 bits it was 8.5 points fewer (0.8 to 16.2). The gap differs by 3.8 points between the precisions (-4.6 to +12.3), so no difference is seen. Base solves 115 problems at 8 bits and 114 at 3 bits, Swift 109 and 103.
+
+| | Base | Swift |
+|---|---|---|
+| AIME 2026, wrong | I-14 | I-01, I-15 |
+| AIME 2026, truncated | I-15 | none |
+| GPQA Diamond, wrong | 079, 098, 102, 113, 130 | 037, 079, 085, 091, 098, 102, 113, 130 |
+| LiveCodeBench, wrong | 3795, abc387_b, abc396_e, abc397_d, abc398_d, arc191_c | 3743, 3795, abc388_f, abc389_e, abc389_g, abc396_e, abc397_d, arc190_c, arc191_c, arc196_a |
+| LiveCodeBench, truncated | arc190_c, arc193_d | arc193_d |
+
+**Errors of the LiveCodeBench tests.** Every rejected program was run again and checked. In abc397_d the test data has a wrong expected output, and both programs are right. In arc191_c several outputs are valid, but the tests accept only one. The program by base is right there, and the one by Swift is too slow. The tables above do not include these corrections. With them, base has 44 correct and 4 wrong answers on LiveCodeBench and Swift has 40 and 9. The pooled numbers are then 10 and 3 (exact p = 0.09).
+
+UkisAI reports 7 points more for Swift on LiveCodeBench with the full weights, as a mean over several seeds. This sample does not show such a gain. It has one answer per problem, so it does not rule one out on other seeds or problems.
+
 ## Limitations
 
-- The texts were written by the 3-bit checkpoints. The own answers at 8 bits are still running.
+- The 3-bit checkpoints wrote the texts for the comparison on the same text. The answers written at 8 bits were not replayed.
+- Own answers and accuracy rest on one answer per problem. At 3 bits, repeated answers of base showed that a single round on AIME 2026 can be off by two or three problems.
 - The probe and the fixed shift at 8 bits cover AIME 2026 and GPQA Diamond, not LiveCodeBench. The recordings of LiveCodeBench take 207 GB, so they were deleted in batches after the tables were made.
 - 8 bits are not full precision. Only the 100 changed tensors and the n-gram table are in BF16.
 - The control measures only the noise of the inference numerics. It does not show whether another fine-tune would lower the same words.

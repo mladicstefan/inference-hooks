@@ -107,9 +107,13 @@ def pairs(answers):
 answers = pl.read_parquet(RUN / "answers.parquet").with_columns(
     rate=1000 * pl.col("hesitations") / pl.col("thinking_tokens").clip(1)
 )
-# llama-server lost this answer after 43,858 tokens. The new one is shorter, so the length of the lost
-# one counts, as a lower bound.
-lost = (pl.col("id") == "lcb-arc192_a") & (pl.col("model") == "base")
+# At 3 bits, llama-server lost this answer after 43,858 tokens. The new one is shorter, so the length of
+# the lost one counts, as a lower bound.
+lost = (
+    (pl.col("id") == "lcb-arc192_a")
+    & (pl.col("model") == "base")
+    & (pl.col("thinking_tokens") < 43_858)
+)
 answers = answers.with_columns(
     thinking_tokens=pl.when(lost).then(43_858).otherwise("thinking_tokens")
 )
