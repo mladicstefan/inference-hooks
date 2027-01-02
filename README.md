@@ -15,6 +15,9 @@ All outputs are Parquet. SAEs, activation steering, directional ablation and wei
 
 ### Model diffing: base Qwen4 35B-A3B against Swift
 
+> [!IMPORTANT]
+> **Disclaimer. The full benchmarks were not run, and nothing was repeated many times.** The answers cover all 30 problems of AIME 2026, but only 50 of the 198 problems of GPQA Diamond and 50 of the 1,055 problems of LiveCodeBench. The 50 LiveCodeBench problems come from the newest 175. Each model answered each problem once at each precision. Only 28 of the AIME problems got four more answers per model, at about 3 bits. Accuracy and reasoning length are therefore rough estimates from a small sample. They are not benchmark scores and cannot be compared directly with the scores that UkisAI or others report.
+
 Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical. The update has a relative Frobenius norm of about 0.1% and a median stable rank of 21. In the 80 changed tensors that IQ3_XXS quantizes, the difference between the two files is 17 to 122 times larger than the update, because each file has its own quantization error.
 
 The comparison therefore uses two files made for this test. Both contain the IQ3_XXS weights of base, and all 100 tensors that the fine-tuning changed are stored in BF16, with the published values of base in one file and those of Swift in the other. The other 812 tensors are identical, so the fine-tuning update is the only difference. Neither file is a released model, and neither is the full BF16 model. All figures, methods and limitations are in [base-vs-swift.MD](base-vs-swift.MD).

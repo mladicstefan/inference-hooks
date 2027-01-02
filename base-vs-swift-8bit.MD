@@ -1,5 +1,8 @@
 # Model diffing at 8 bits: base Qwen4 35B-A3B against Swift
 
+> [!IMPORTANT]
+> **Disclaimer. The full benchmarks were not run, and nothing was repeated many times.** The answers cover all 30 problems of AIME 2026, but only 50 of the 198 problems of GPQA Diamond and 50 of the 1,055 problems of LiveCodeBench. The 50 LiveCodeBench problems come from the newest 175. So far, each model has answered each problem once. Accuracy and reasoning length are therefore rough estimates from a small sample. They are not benchmark scores and cannot be compared directly with the scores that UkisAI or others report.
+
 Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpoints with 8-bit weights. The [first comparison](base-vs-swift.MD) used weights of about 3 bits and explains every method in detail.
 
 **This page is not finished.** The runs started on 2026-12-31. The results on the same text, the models' own answers, the planted errors and the first divergent token are done. Three more answers per problem of AIME 2026 are still to come.

@@ -1,5 +1,8 @@
 # Model diffing: base Qwen4 35B-A3B against Swift
 
+> [!IMPORTANT]
+> **Disclaimer. The full benchmarks were not run, and nothing was repeated many times.** The answers cover all 30 problems of AIME 2026, but only 50 of the 198 problems of GPQA Diamond and 50 of the 1,055 problems of LiveCodeBench. The 50 LiveCodeBench problems come from the newest 175. Each model answered each problem once. Only 28 of the AIME problems got four more answers per model. Accuracy and reasoning length are therefore rough estimates from a small sample. They are not benchmark scores and cannot be compared directly with the scores that UkisAI or others report.
+
 Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpoints in weight space, in activation space and in their output distributions. The main subject is the reasoning tokens. The final answers only show whether the accuracy fell.
 
 The answers, the replay and the control are finished for all problems.
