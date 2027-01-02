@@ -668,7 +668,7 @@ def repeats(table, second, label):
     """Every problem, base against the answers where `second` is true"""
     rate = 1000 * pl.col("words") / pl.col("thinking")
     table = table.with_columns(second=second)
-    fig, axes = plt.subplots(1, 2, figsize=(11, 5))
+    _, axes = plt.subplots(1, 2, figsize=(11, 5))
     for ax, value, title in (
         (axes[0], rate.mean(), "The 12 words per 1,000 reasoning tokens"),
         (axes[1], pl.col("thinking").log().mean(), "Reasoning tokens, geometric mean of 4 answers"),
