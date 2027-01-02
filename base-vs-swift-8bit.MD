@@ -2,7 +2,7 @@
 
 Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpoints with 8-bit weights. The [first comparison](base-vs-swift.MD) used weights of about 3 bits and explains every method in detail.
 
-**This page is not finished.** The runs started on 2026-12-31. The results on the same text, the models' own answers and the planted errors are done. The first divergent token and three more answers per problem of AIME 2026 are still running.
+**This page is not finished.** The runs started on 2026-12-31. The results on the same text, the models' own answers, the planted errors and the first divergent token are done. Three more answers per problem of AIME 2026 are still to come.
 
 ## Results so far
 
@@ -13,11 +13,12 @@ Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpo
 - **Linear probe.** A probe for the 12 words, trained on base, reads Swift equally well. The AUC differs by less than 0.001 at every layer.
 - **3 bits against 8 bits.** All of these findings hold at both precisions, with nearly the same size.
 
-The results above describe the next-token distribution on given text. The next three are about text that the models wrote themselves at 8 bits.
+The results above describe the next-token distribution on given text. The next four are about text that the models wrote themselves at 8 bits.
 
 - **Shorter reasoning.** Over 130 problems, Swift writes 34% fewer reasoning tokens than base (22% to 46%) and 27% fewer hesitation words per 1,000 reasoning tokens (17% to 37%).
 - **Accuracy.** Base solves 115 of 130 problems and Swift 109. This sample is too small to show a difference (exact p = 0.15).
 - **Planted errors.** Swift corrects 73% of the wrong digits planted in the reasoning and base 77%. The difference of -4.1 points (-9.6 to +0.7) is not clear. At 3 bits it was +3.6 points.
+- **First divergent token.** Under greedy decoding, the texts of base and Swift first differ after a median of 15.5 tokens, and the control does so after 24. The difference between the medians is not clear (-17 to 0 tokens).
 
 ## Setup
 
@@ -25,7 +26,7 @@ The results above describe the next-token distribution on given text. The next t
 
 **Texts.** The 256 answers of both checkpoints to 28 problems of AIME 2026, 50 of GPQA Diamond and 50 of LiveCodeBench, with 3,666,432 reasoning tokens. The 3-bit checkpoints wrote them. They are the same texts as in the first comparison, so that only the weights change. The SHA-256 of the token ids was compared for every recording.
 
-**Control.** Base against base on the same token ids, with a prefill chunk size (`-ub`) of 1,024 tokens instead of 2,048. In exact arithmetic the difference would be 0. All runs have the experts in RAM and all layers on the GPU.
+**Control.** Base against base on the same token ids, with a prefill chunk size (`-ub`) of 1,024 tokens instead of 2,048. The greedy texts for the first divergent token use 256 instead of 512. In exact arithmetic the difference would be 0. All runs have the experts in RAM and all layers on the GPU.
 
 **Statistics.** Intervals are 95% bootstrap intervals over problems. The criteria for "holds at 8 bits" were written down before any comparison at 8 bits.
 
@@ -157,6 +158,24 @@ The 35 planted errors, the texts and the sampling are the same as in the [first 
 **Scoring.** The rule is the same as at 3 bits. A script finds the right number in 422 of 560 continuations. The places were then read without the name of the checkpoint, and 415 count as corrected, 212 by base and 203 by Swift. Of the 7 that do not count, 5 are by base and 2 by Swift. Counting all 422 gives -5.3 points (-10.6 to -0.7), and this interval does not contain 0. So the result depends on these few decisions. An AI model did the reading, and no person has checked it.
 
 **Limits.** All planted errors are wrong digits right after a calculation. The test does not cover wrong ideas or wrong assumptions.
+
+## First divergent token
+
+![Share of prompts for which both texts are still the same at 8 bits, by number of generated tokens](docs/q8-splits.png)
+
+Both checkpoints continue the 128 prompts with greedy decoding, up to 512 tokens, as at 3 bits. The band is the 95% interval over prompts.
+
+| 128 prompts | 8 bits | 3 bits |
+|---|---|---|
+| Median tokens until Swift leaves the text of base | 15.5 (9 to 24) | 14 (9 to 21) |
+| Median tokens until the control leaves it | 24 (18 to 32) | 16 (9 to 26) |
+| Same text to the end, Swift and control | 5 and 3 | 3 and 4 |
+| Swift diverges earlier than the control, later, at the same token | 55, 36, 37 | 53, 33, 42 |
+| Sign test | p = 0.06 | p = 0.04 |
+
+Swift leaves the text of base somewhat earlier than the control at both precisions, but neither result is strong. The same prompts were used twice, so the two tests are not independent. The control alone changes the text of 125 of the 128 prompts within 512 tokens.
+
+The first divergent token says little about this fine-tuning, as at 3 bits. In half of the prompts where the texts differ, base prefers its own token to the one of Swift by less than 13 points of probability at that place. Only 5 of the 123 divergences involve one of the 12 words, and 1 of 125 in the control.
 
 ## Accuracy
 
