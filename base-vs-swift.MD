@@ -325,7 +325,9 @@ GPQA Diamond numbers are the rows of `gpqa_diamond.csv`, counted from 0.
 
 ### Repeated answers to AIME 2026
 
-Both checkpoints answer 28 of the AIME problems 4 more times, with the same seeds and at most 131,072 tokens. The answers of base are those without a bias from the test with lowered words.
+![The 12 words per 1,000 reasoning tokens and the reasoning length in the repeated answers, base against Swift](docs/diff-repeats.png)
+
+Both checkpoints answer 28 of the AIME problems 4 more times, with the same seeds and at most 131,072 tokens. The answers of base are those without a bias from the test with lowered words. Each dot is one problem.
 
 | 28 problems, 4 answers each | Base | Swift | Change |
 |---|---|---|---|

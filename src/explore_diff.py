@@ -17,7 +17,7 @@ import numpy as np
 import polars as pl
 from matplotlib.ticker import PercentFormatter
 
-RUN = Path("../runs/bench")
+RUN = Path("../runs/bench")  # 3 bits. 8 bits: ../runs/q8/all
 WEIGHTS = Path("../runs/base-swift/clean/weights.parquet")
 CONTROL, SWIFT = "control: base vs base", "base vs Swift"
 FOLDER = {CONTROL: "noise", SWIFT: "diff"}
@@ -659,45 +659,58 @@ axes[1].legend(loc="upper left", fontsize=8.5)
 plt.show()
 
 # %% [markdown]
-# ## The 12 words lowered in base
+# ## Repeated answers to AIME 2026
+# 28 problems, 4 answers each by both checkpoints, at most 131,072 tokens. Each dot is one problem.
+
+
+# %%
+def repeats(table, second, label):
+    """Every problem, base against the answers where `second` is true"""
+    rate = 1000 * pl.col("words") / pl.col("thinking")
+    table = table.with_columns(second=second)
+    fig, axes = plt.subplots(1, 2, figsize=(11, 5))
+    for ax, value, title in (
+        (axes[0], rate.mean(), "The 12 words per 1,000 reasoning tokens"),
+        (axes[1], pl.col("thinking").log().mean(), "Reasoning tokens, geometric mean of 4 answers"),
+    ):
+        each = table.group_by("id", "second").agg(
+            value.alias("value"), cut=(~pl.col("finished")).any()
+        )
+        each = each.filter(second=False).join(each.filter(second=True), on="id", validate="1:1")
+        each = each.sort("id")
+        x, y = each["value"].to_numpy(), each["value_right"].to_numpy()
+        draws = np.random.default_rng(0).integers(len(x), size=(10000, len(x)))
+        change = np.array([(y - x).mean(), *np.quantile((y - x)[draws].mean(1), [0.025, 0.975])])
+        note = f"{len(x)} problems, lower in {(y < x).sum()}\n"
+        if ax is axes[1]:
+            note += "mean change {:+.0%} ({:+.0%} to {:+.0%})".format(*np.expm1(change))
+            x, y = np.exp(x), np.exp(y)
+            ax.set(xscale="log", yscale="log")
+            cut = (each["cut"] | each["cut_right"]).to_numpy()
+            name = f"truncated answers, {cut.sum()} of {len(x)} problems"
+            ax.scatter(x[cut], y[cut], s=130, marker="x", color="#f47230", label=name, zorder=3)
+        else:
+            note += "mean change {:+.1f} ({:+.1f} to {:+.1f})".format(*change)
+        ax.scatter(x, y, s=38, color=INK, alpha=0.7, linewidth=0, label=note, zorder=2)
+        ends = (0, 1.06 * max(*x, *y)) if ax is axes[0] else (min(*x, *y) / 1.3, 180_000)
+        ax.plot(ends, ends, color=LINE, linewidth=1, zorder=1)
+        ax.set(xlim=ends, ylim=ends, xlabel="base", ylabel=label)
+        ax.set_title(title)
+        ax.set_aspect("equal")
+        ax.legend(loc="upper left", fontsize=9)
+    plt.show()
+
+
+repeats(pl.read_parquet(RUN / "rounds.parquet"), pl.col("model") == "swift", "Swift")
+
+# %% [markdown]
+# ## The 12 words lowered in base, 3 bits only
 # Base answers 28 problems of AIME 2026 four times with a logit bias on the 12 words and four times
 # without it, with the same seeds. The bias is the fitted shift from above and ends at `</think>`.
 
 # %%
-lowered = pl.read_parquet(RUN / "bias/answers.parquet")
-rate = 1000 * pl.col("words") / pl.col("thinking")
-fig, axes = plt.subplots(1, 2, figsize=(11, 5))
-draws = np.random.default_rng(0)
-for ax, value, title in (
-    (axes[0], rate.mean(), "The 12 words per 1,000 reasoning tokens"),
-    (axes[1], pl.col("thinking").log().mean(), "Reasoning tokens, geometric mean of 4 answers"),
-):
-    each = lowered.group_by("id", "lowered").agg(
-        value.alias("value"), cut=(~pl.col("finished")).any()
-    )
-    each = each.filter(lowered=False).join(each.filter(lowered=True), on="id", validate="1:1")
-    each = each.sort("id")
-    x, y = each["value"].to_numpy(), each["value_right"].to_numpy()
-    means = (y - x)[draws.integers(len(x), size=(10000, len(x)))].mean(1)
-    change = np.array([(y - x).mean(), *np.quantile(means, [0.025, 0.975])])
-    note = f"{len(x)} problems, lower in {(y < x).sum()}\n"
-    if ax is axes[1]:
-        note += "mean change {:+.0%} ({:+.0%} to {:+.0%})".format(*np.expm1(change))
-        x, y = np.exp(x), np.exp(y)
-        ax.set(xscale="log", yscale="log")
-        cut = (each["cut"] | each["cut_right"]).to_numpy()
-        label = f"truncated answers, {cut.sum()} of {len(x)} problems"
-        ax.scatter(x[cut], y[cut], s=130, marker="x", color="#f47230", label=label, zorder=3)
-    else:
-        note += "mean change {:+.1f} ({:+.1f} to {:+.1f})".format(*change)
-    ax.scatter(x, y, s=38, color=INK, alpha=0.7, linewidth=0, label=note, zorder=2)
-    ends = (0, 1.06 * max(x.max(), y.max())) if ax is axes[0] else (min(*x, *y) / 1.3, 180_000)
-    ax.plot(ends, ends, color=LINE, linewidth=1, zorder=1)
-    ax.set(xlim=ends, ylim=ends, xlabel="base", ylabel="base with the 12 words lowered")
-    ax.set_title(title)
-    ax.set_aspect("equal")
-    ax.legend(loc="upper left", fontsize=9)
-plt.show()
+lowered = pl.read_parquet("../runs/bench/bias/answers.parquet")
+repeats(lowered, pl.col("lowered"), "base with the 12 words lowered")
 
 # %% [markdown]
 # ## Planted errors
