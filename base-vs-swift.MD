@@ -10,10 +10,10 @@ The answers, the replay and the control are finished for all problems.
 - **Earlier stop.** On the same text, the update raises the probability of `</think>`, summed over the reasoning, by 34% (28% to 42%). The control gives 0% (-1% to +2%). At positions where base gives `</think>` a probability of 3% to 10%, Swift doubles it. Other tokens with the same probability rise by 6%.
 - **Size of the change.** The mean KL divergence in the reasoning is only 1.6 times that of the control, and the distance between the residual streams only 1.1 times. The fine-tuning update is small. The word shift stands out because it always has the same direction. Under greedy decoding, the texts of base and Swift first differ after a median of 14 tokens, and the control does so after 16.
 - **Constant bias.** One fixed logit shift for 12 words and `</think>`, fitted on half of the problems, removes 33% (31% to 34%) of the KL divergence above the control on the other half. A shift for every token of the vocabulary removes 37%. The rest of the change depends on the context.
-- **Own answers.** Swift writes fewer hesitation words per 1,000 reasoning tokens on all three benchmarks. Its mean reasoning length is 54% lower on GPQA Diamond, although 13 of the 50 answers are longer. On AIME 2026 and LiveCodeBench the sample is too small to show a difference in length.
+- **Own answers.** Swift writes fewer hesitation words per 1,000 reasoning tokens on all three benchmarks. Its mean reasoning length is 54% lower on GPQA Diamond, although 13 of the 50 answers are longer. On LiveCodeBench the sample is too small to show a difference in length. On AIME 2026 the single answers show none, but with four more answers per problem Swift's reasoning is 16% shorter (2% to 30%).
 - **Linear probe.** A probe on the residual stream of base predicts whether the next token opens an alternative, with an AUC of 0.93 at the best layer. The same probe works equally well on Swift, within 0.001 at every layer. Swift therefore writes these words less often, but its activations separate the same positions as before. This gives no sign of a better judgment about when doubt is useful.
 - **Planted errors.** Swift corrects a wrong digit in the reasoning about as often as base, 75% against 71%, a difference of +3.6 points (-1.2 to +9.1). It does so with 27% fewer of the 12 words on the same texts without an error. At [8 bits](base-vs-swift-8bit.MD#planted-errors) the difference is -4.1 points (-9.6 to +0.7), so a small loss is possible.
-- **Accuracy.** Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. Swift is behind on all three benchmarks, and no single benchmark shows a significant difference. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it. On AIME 2026 the gap is overstated, because base solved 28 of 28 problems in the single answers but only 25 or 26 of 28 in each of four repeats.
+- **Accuracy.** Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. Swift is behind on all three benchmarks, and no single benchmark shows a significant difference. One answer per problem does not settle it. On AIME 2026 the gap does not repeat. With four more answers to 28 of the problems, Swift solves 107 of 112 and base 102, which is not a clear difference (-0.9 to +9.8 points).
 - **Lowered words.** Base with the 12 words lowered by the fitted shift writes 25% fewer of them. Its reasoning is not clearly shorter, -10% (-22% to +3%) on AIME 2026.
 - **Weights.** 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical.
 
@@ -323,15 +323,33 @@ GPQA Diamond numbers are the rows of `gpqa_diamond.csv`, counted from 0.
 
 **Errors of the LiveCodeBench tests.** Every rejected program was run again and checked. In abc397_d the test data has a wrong expected output, and both programs are right. In arc191_c several outputs are valid, but the tests accept only one. Swift's program is right there, and the one by base is too slow. The tables above do not include these corrections. With them, base has 39 correct and 9 wrong answers and Swift has 35 and 13, and the pooled numbers are 18 and 8 (exact p = 0.076).
 
-**Repeated answers of base.** The test with lowered words also gives 4 new answers of base without a bias to 28 of the AIME problems. Base solves 102 of 112, which is 91%, with 7 wrong and 3 truncated answers. In each round it solves 25 or 26 of 28. At these rates, 28 of 28 has a chance of about 3%. The single answers of base in the table are therefore a lucky draw, and the gap to Swift on AIME 2026 is overstated. Swift has no repeated answers yet.
+### Repeated answers to AIME 2026
 
-UkisAI reports 94.0% for base and 95.3% for Swift on AIME 2026, 87.1% and 87.2% on GPQA Diamond, and 65.0% and 72.2% on LiveCodeBench. Those are means over three to five seeds with other token limits, on the full weights. The sample here points the other way, but it has one answer per problem and weights of about 3 bits.
+Both checkpoints answer 28 of the AIME problems 4 more times, with the same seeds and at most 131,072 tokens. The answers of base are those without a bias from the test with lowered words.
+
+| 28 problems, 4 answers each | Base | Swift | Change |
+|---|---|---|---|
+| Correct answers | 102 of 112 | 107 of 112 | +4.5 points (-0.9 to +9.8) |
+| Correct in each round, of 28 | 26, 25, 25, 26 | 27, 27, 26, 27 | |
+| Wrong answers | 7 | 4 | |
+| Truncated answers | 3 | 1 | |
+| Reasoning tokens, geometric mean | 4,054 | 3,404 | -16% (-30% to -2%) |
+| Reasoning tokens, total | 1,640,560 | 1,382,660 | -16% (-30% to -3%) |
+| The 12 words per 1,000 reasoning tokens | 12.3 | 9.1 | -3.2 (-5.2 to -1.6) |
+
+**Accuracy.** The gap of the single answers does not repeat. There, base solved 28 of these 28 problems and Swift 24. In the repeats, Swift is ahead in every round, but the interval contains 0. With all 5 answers per problem, base has 130 of 140 correct and Swift 131. If AIME 2026 counts with these 5 answers, Swift solves 5.2 points fewer of the 130 problems (from 12.2 fewer to 1.5 more), against 8.5 points with the single answers. This was not planned. The rest of the gap is on LiveCodeBench and GPQA Diamond, which have one answer per problem.
+
+**Length.** Swift's reasoning is shorter in 17 of 28 problems and in the mean of every round. The single answers were too few to show this. Base with the 12 words lowered writes about as few of these words as Swift, and its reasoning is 10% shorter (from 22% shorter to 3% longer).
+
+**I-15.** Swift never solves this problem. It writes 77 twice and 87 once, and one answer is truncated. The correct answer is 83. Base solves it once in 4 attempts, and the other three are truncated.
+
+UkisAI reports 94.0% for base and 95.3% for Swift on AIME 2026, 87.1% and 87.2% on GPQA Diamond, and 65.0% and 72.2% on LiveCodeBench. Those are means over three to five seeds with other token limits, on the full weights. The sample here points the other way, but it has one answer per problem outside AIME 2026 and weights of about 3 bits.
 
 ## Limitations
 
 - The control measures only the noise of the inference numerics. It does not show whether another fine-tune would lower the same words.
 - The word test shows what the update does to the next-token distribution. It does not show that these words cause the shorter reasoning, or that Swift reasons better.
-- There is one answer per problem and checkpoint, so a single long answer has a large effect on the means.
+- GPQA Diamond and LiveCodeBench have one answer per problem and checkpoint, so a single long answer has a large effect on the means.
 - The word test covers math, science and competitive programming. It does not cover agentic tasks or everyday chat.
 - Outside the 100 BF16 tensors, the weights are quantized to about 3 bits. Full precision may behave differently.
 - The measures of the residual stream come from sums over 64 buckets, not from the full vectors. The length of a single vector has a relative standard error of about 9%. This averages out over tokens, but not for the shared direction, which is one vector per layer.

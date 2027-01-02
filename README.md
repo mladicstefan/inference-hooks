@@ -51,7 +51,7 @@ One fixed logit shift for these words and `</think>`, fitted on half of the prob
 
 - The overall change is small. The mean KL divergence in the reasoning is 1.6 times that of the control. Under greedy decoding, the texts of base and Swift first differ after a median of 14 tokens, and the control does so after 16.
 - Nothing here shows why the reasoning is shorter. Base with the 12 words lowered by the same amount writes 25% fewer of them, but its reasoning on AIME 2026 is not clearly shorter, -10% (-22% to +3%).
-- Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. This points to a lower accuracy of Swift at about 3 bits, but one answer per problem does not settle it. On AIME 2026 the gap is overstated. Base solved 28 of 28 problems in the single answers, but only 25 or 26 of 28 in each of four repeats.
+- Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. One answer per problem does not settle it. On AIME 2026 the gap does not repeat. With four more answers to 28 of the problems, Swift solves 107 of 112 and base 102.
 - The word test covers math, science and competitive programming. It does not cover agentic tasks or everyday chat.
 - The weights are mostly quantized to about 3 bits.
 

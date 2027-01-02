@@ -216,7 +216,7 @@ UkisAI reports 7 points more for Swift on LiveCodeBench with the full weights, a
 ## Limitations
 
 - The 3-bit checkpoints wrote the texts for the comparison on the same text. The answers written at 8 bits were not replayed.
-- Own answers and accuracy rest on one answer per problem. At 3 bits, repeated answers of base showed that a single round on AIME 2026 can be off by two or three problems.
+- Own answers and accuracy rest on one answer per problem. At 3 bits, [repeated answers](base-vs-swift.MD#repeated-answers-to-aime-2026) showed that a single round on AIME 2026 can be off by two or three problems.
 - The probe and the fixed shift at 8 bits cover AIME 2026 and GPQA Diamond, not LiveCodeBench. The recordings of LiveCodeBench take 207 GB, so they were deleted in batches after the tables were made.
 - 8 bits are not full precision. Only the 100 changed tensors and the n-gram table are in BF16.
 - The control measures only the noise of the inference numerics. It does not show whether another fine-tune would lower the same words.
