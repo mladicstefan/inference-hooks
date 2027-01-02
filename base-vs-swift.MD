@@ -5,7 +5,7 @@
 
 Swift is UkisAI's fine-tune of Qwen4 35B-A3B. This page compares the two checkpoints in weight space, in activation space and in their output distributions. The main subject is the reasoning tokens. The final answers only show whether the accuracy fell.
 
-The answers, the replay and the control are finished for all problems.
+The weights here have about 3 bits. A later run repeats the comparison with [8-bit weights](base-vs-swift-8bit.MD), and its results are the more important ones. All findings on the same text hold at both precisions.
 
 ## Results
 
@@ -364,8 +364,7 @@ The BF16 tensors come from the files of unsloth for base and bartowski for Swift
 ## Further research
 
 1. **Wrong ideas.** Plant a wrong assumption or a wrong approach instead of a wrong digit.
-2. **8 bits.** Repeat the comparison with the Q8_0 weights and the same 100 tensors in BF16.
-3. **Early proof.** One inserted sentence does not start a proof. Test it with a written proof attempt or with training.
+2. **Early proof.** One inserted sentence does not start a proof. Test it with a written proof attempt or with training.
 
 ## Reproduce
 

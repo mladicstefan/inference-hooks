@@ -16,47 +16,49 @@ All outputs are Parquet. SAEs, activation steering, directional ablation and wei
 ### Model diffing: base Qwen4 35B-A3B against Swift
 
 > [!IMPORTANT]
-> **Disclaimer. The full benchmarks were not run, and nothing was repeated many times.** The answers cover all 30 problems of AIME 2026, but only 50 of the 198 problems of GPQA Diamond and 50 of the 1,055 problems of LiveCodeBench. The 50 LiveCodeBench problems come from the newest 175. Each model answered each problem once at each precision. Only 28 of the AIME problems got four more answers per model, at about 3 bits. Accuracy and reasoning length are therefore rough estimates from a small sample. They are not benchmark scores and cannot be compared directly with the scores that UkisAI or others report.
+> **Disclaimer. The full benchmarks were not run, and nothing was repeated many times.** The answers cover all 30 problems of AIME 2026, but only 50 of the 198 problems of GPQA Diamond and 50 of the 1,055 problems of LiveCodeBench. The 50 LiveCodeBench problems come from the newest 175. Each model answered each problem once at each precision. Only 28 of the AIME problems got more answers per model, three more at 8 bits and four more at about 3 bits. Accuracy and reasoning length are therefore rough estimates from a small sample. They are not benchmark scores and cannot be compared directly with the scores that UkisAI or others report.
 
-Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical. The update has a relative Frobenius norm of about 0.1% and a median stable rank of 21. In the 80 changed tensors that IQ3_XXS quantizes, the difference between the two files is 17 to 122 times larger than the update, because each file has its own quantization error.
+Swift is UkisAI's fine-tune of Qwen4. Only 100 of 912 tensors differ, all of them attention and Gated DeltaNet projections. Embeddings, routers and experts are identical. The update has a relative Frobenius norm of about 0.1% and a median stable rank of 21.
 
-The comparison therefore uses two files made for this test. Both contain the IQ3_XXS weights of base, and all 100 tensors that the fine-tuning changed are stored in BF16, with the published values of base in one file and those of Swift in the other. The other 812 tensors are identical, so the fine-tuning update is the only difference. Neither file is a released model, and neither is the full BF16 model. All figures, methods and limitations are in [base-vs-swift.MD](base-vs-swift.MD).
+The comparison uses two files made for this test. Both contain the Q8_0 weights of Swift, and all 100 tensors that the fine-tuning changed are stored in BF16, with the published values of base in one file and those of Swift in the other. The other 812 tensors are identical, so the fine-tuning update is the only difference. Neither file is a released model, and neither is the full BF16 model. All figures, methods and limitations at 8 bits are in [base-vs-swift-8bit.MD](base-vs-swift-8bit.MD).
 
-The same comparison with 8-bit weights is running. The findings on the same text hold there with nearly the same size. In its own answers at 8 bits, Swift writes 34% fewer reasoning tokens than base. It solves 109 of 130 problems and base 115, which is not a clear difference. The results so far are in [base-vs-swift-8bit.MD](base-vs-swift-8bit.MD).
+An earlier comparison used weights of about 3 bits and the same 100 tensors in BF16. Its page is [base-vs-swift.MD](base-vs-swift.MD). All findings on the same text hold at both precisions, with nearly the same size.
 
-**The update lowers words that open an alternative.** Both checkpoints were teacher-forced on the same 256 answers to 128 problems of AIME 2026, GPQA Diamond and LiveCodeBench. The log-probability of 12 words such as "but", "or", "wait" and "maybe" falls by 0.49 nats (0.47 to 0.50) relative to the other words. The drop has about the same size on all three benchmarks. In the control, base against base on all 256 answers, it falls by 0.001 (-0.001 to 0.004). "Check" and "verify" do not fall. This was a prediction from older data, written down before the first new replay.
+**The update lowers words that open an alternative.** Both checkpoints were teacher-forced on the same 256 answers to 128 problems of AIME 2026, GPQA Diamond and LiveCodeBench. The log-probability of 12 words such as "but", "or", "wait" and "maybe" falls by 0.48 nats (0.46 to 0.49) relative to the other words. The drop has about the same size on all three benchmarks. In the control, base against base on all 256 answers, the change is 0.001 (0.000 to 0.003). "Check" and "verify" do not fall. This was a prediction from older data, written down before the first new replay at 3 bits.
 
-One fixed logit shift for these words and `</think>`, fitted on half of the problems, removes 33% (31% to 34%) of the KL divergence above the control on the other half. The rest of the change depends on the context.
+One fixed logit shift for these words and `</think>`, fitted on half of the problems, removes 29% (27% to 30%) of the KL divergence above the control on the other half. The rest of the change depends on the context.
 
-![Mean change of the log-probability of 1,578 words from base to Swift](docs/diff-words.png)
+![Mean change of the log-probability of 1,607 words from base to Swift at 8 bits](docs/q8-words.png)
 
-**The update makes an earlier stop more likely.** On the same text, the probability of `</think>`, summed over the reasoning, is 34% higher in Swift (28% to 42%). The control gives 0% (-1% to 2%).
+**The update makes an earlier stop more likely.** On the same text, the probability of `</think>`, summed over the reasoning, is 34% higher in Swift (28% to 42%). The control gives 2% (-1% to 5%).
 
-![Change of the summed probability of the end of the reasoning, by benchmark and author of the text](docs/diff-end.png)
+![Change of the summed probability of the end of the reasoning at 8 bits, by benchmark and author of the text](docs/q8-end.png)
 
-**The residual stream shifts in a direction that the problems share.** Per token, the distance between the two residual streams is only 1.1 times that of the control. The mean difference over the problems does not cancel out. It reaches 2.20% of the activation norm at the last layer (2.16% to 2.24%), against 0.00% (0.00% to 0.06%) in the control.
+**The residual stream shifts in a direction that the problems share.** The mean difference over the problems does not cancel out. It reaches 2.16% of the activation norm at the last layer (2.12% to 2.20%), against 0.07% (0.03% to 0.10%) in the control.
 
-![Length of the mean difference of resid_post, by layer and position](docs/diff-direction.png)
+![Length of the mean difference of resid_post at 8 bits, by layer and position](docs/q8-direction.png)
 
-**Swift writes fewer hesitation words in its own answers.** It writes 7.6 per 1,000 reasoning tokens on AIME 2026, against 10.7 in base. On GPQA Diamond it is 11.1 against 13.4, and on LiveCodeBench 5.7 against 8.6. The mean reasoning length on GPQA Diamond is 54% lower (27% to 73%), although 13 of the 50 answers are longer. On AIME 2026 and LiveCodeBench the sample is too small to show a difference in length.
+**Swift reasons for fewer tokens in its own answers.** Over 130 problems it writes 34% fewer reasoning tokens than base (22% to 46%) and 27% fewer hesitation words per 1,000 reasoning tokens (17% to 37%). Hesitation words are "but", "wait", "hmm" and "actually". The length differs clearly on GPQA Diamond and LiveCodeBench. On AIME 2026, with four answers per problem, it is 13% shorter per problem (4% to 22%), but the total number of tokens is not clearly lower.
 
-![Reasoning tokens and hesitation words per problem, base against Swift](docs/diff-own.png)
+![Reasoning tokens and hesitation words per problem at 8 bits, base against Swift](docs/q8-own.png)
 
-**Swift corrects planted errors about as often as base.** One digit of an intermediate result was changed in 35 places of correct answers, and both checkpoints continued the text. Swift corrects 75% of these errors and base 71%, a difference of +3.6 points (-1.2 to +9.1). Swift does this with 27% fewer of the 12 words on the same texts without an error. At 8 bits it is 73% against 77%, a difference of -4.1 points (-9.6 to +0.7), so a small loss is possible. The test covers wrong digits, not wrong ideas.
+**The accuracy does not clearly change.** Of 130 problems, base has 115 correct, 12 wrong and 3 truncated. Swift has 109 correct, 20 wrong and 1 truncated (exact p = 0.15). On AIME 2026, with four answers to 28 of the problems, Swift solves 107 of 112 and base 105, which is not a clear difference (-2.7 to +7.1 points).
 
-![Share of planted errors that each checkpoint corrects, and the 12 words per 1,000 tokens](docs/diff-plant.png)
+**It is open whether Swift loses useful doubt.** One digit of an intermediate result was changed in 35 places of correct answers, and both checkpoints continued the text. Swift corrects 73% of these errors and base 77%, a difference of -4.1 points (-9.6 to +0.7). At 3 bits it is 75% against 71%, a difference of +3.6 points (-1.2 to +9.1). On the same texts without an error, Swift writes 15% fewer of the 12 words (5% to 24%). The test covers wrong digits, not wrong ideas.
 
-**A linear probe finds the same signal in both checkpoints.** One logistic probe per layer reads the residual stream of base and predicts whether the next token is one of the 12 words. It is trained on half of the problems and tested on the other half. The AUC is 0.93 at the best layer, and 0.90 for the current token and its position alone. The same probe, without new training, has the same AUC on Swift within 0.001 at every layer. Swift writes these words less often, but this gives no sign that it judges better when an alternative is useful.
+![Share of planted errors that each checkpoint corrects at 8 bits, and the 12 words per 1,000 tokens](docs/q8-plant.png)
 
-![AUC of a linear probe for the 12 words by layer, and the change of its score](docs/diff-probe.png)
+**A linear probe finds the same signal in both checkpoints.** One logistic probe per layer reads the residual stream of base and predicts whether the next token is one of the 12 words. It is trained on half of the problems and tested on the other half. The AUC is 0.93 at the best layer, and 0.89 for the current token and its position alone. The same probe, without new training, has the same AUC on Swift within 0.001 at every layer. Swift writes these words less often, but this gives no sign that it judges better when an alternative is useful.
+
+![AUC of a linear probe for the 12 words by layer at 8 bits, and the change of its score](docs/q8-probe.png)
 
 **What this does not show.**
 
-- The overall change is small. The mean KL divergence in the reasoning is 1.6 times that of the control. Under greedy decoding, the texts of base and Swift first differ after a median of 14 tokens, and the control does so after 16.
-- Nothing here shows why the reasoning is shorter. Base with the 12 words lowered by the same amount writes 25% fewer of them, but its reasoning on AIME 2026 is not clearly shorter, -10% (-22% to +3%).
-- Of 130 problems, Swift has 103 correct, 24 wrong and 3 truncated. Base has 114 correct, 13 wrong and 3 truncated. One answer per problem does not settle it. On AIME 2026 the gap does not repeat. With four more answers to 28 of the problems, Swift solves 107 of 112 and base 102.
+- The overall change is small. The mean KL divergence in the reasoning is 1.55 times that of the control. Under greedy decoding, the texts of base and Swift first differ after a median of 15.5 tokens, and the control does so after 24. This difference is not clear.
+- Nothing here shows why the reasoning is shorter. At 3 bits, base with the 12 words lowered by the same amount writes 25% fewer of them, but its reasoning on AIME 2026 is not clearly shorter, -10% (-22% to +3%).
+- GPQA Diamond and LiveCodeBench have one answer per problem. This is too few to show a small difference in accuracy.
 - The word test covers math, science and competitive programming. It does not cover agentic tasks or everyday chat.
-- The weights are mostly quantized to about 3 bits.
+- 8 bits are not full precision. Only the 100 changed tensors and the n-gram table are in BF16.
 
 ### Overthinking in Swift at IQ2_S and IQ3_XXS
 
